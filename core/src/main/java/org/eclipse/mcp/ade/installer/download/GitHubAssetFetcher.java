@@ -143,7 +143,6 @@ public class GitHubAssetFetcher implements AssetFetcher {
 
     private final String owner;
     private final String repository;
-    private JsonArray releases;
 
     /**
      * Constructs a GitHubAssetFetcher for a given repository owner and name.
@@ -182,27 +181,28 @@ public class GitHubAssetFetcher implements AssetFetcher {
                                            Function<JsonObject, Boolean> assetMatcher,
                                            Reporter reporter) {
         try {
-            JsonArray releases = getOrLoadReleases(reporter);
-            if (releases == null) {
-                return null;
-            }
-            reporter.setText("> Searching GitHub asset to download....");
-            for (JsonElement releaseElem : releases) {
-                JsonObject release = releaseElem.getAsJsonObject();
-                if (!releaseMatcher.apply(release)) {
-                    continue;
+            String nextUrl = "https://api.github.com/repos/" + owner + "/" + repository + "/releases?per_page=100";
+            while (nextUrl != null) {
+                reporter.setText("> Loading GitHub releases: " + nextUrl);
+                String[] linkHeader = new String[1];
+                JsonArray page = fetchReleasesPage(nextUrl, linkHeader, reporter);
+                if (page == null) {
+                    return null;
                 }
-
-                JsonArray assets = release.getAsJsonArray("assets");
-                for (JsonElement assetElem : assets) {
-                    JsonObject asset = assetElem.getAsJsonObject();
-                    if (assetMatcher.apply(asset)) {
-                        String downloadUrl = asset.get("browser_download_url").getAsString();
-                        reporter.setText("Asset found " + downloadUrl);
-                        return downloadUrl;
+                for (JsonElement releaseElem : page) {
+                    JsonObject release = releaseElem.getAsJsonObject();
+                    if (!releaseMatcher.apply(release)) {
+                        continue;
+                    }
+                    String tagName = release.has("tag_name") ? release.get("tag_name").getAsString() : "?";
+                    reporter.setText("> Checking release: " + tagName);
+                    String assetsUrl = release.has("assets_url") ? release.get("assets_url").getAsString() : null;
+                    String found = findAssetInPages(assetsUrl, assetMatcher, reporter);
+                    if (found != null) {
+                        return found;
                     }
                 }
-                break; // only check the latest matching release
+                nextUrl = parseNextUrl(linkHeader[0]);
             }
             reporter.setText("No asset found to download....");
         }
@@ -213,49 +213,69 @@ public class GitHubAssetFetcher implements AssetFetcher {
     }
 
     /**
-     * Returns cached releases or loads them from GitHub if not already loaded.
+     * Searches all pages of a release's assets endpoint for a matching asset.
      *
+     * @param assetsUrl the assets_url from the release JSON (without per_page)
+     * @param assetMatcher the filter to select the desired asset
      * @param reporter an object to report progress or status messages
-     * @return the JSON array of releases, or null if loading failed
-     * @throws Exception if an error occurs during loading
+     * @return the browser_download_url of the matching asset, or null if not found
      */
-    private JsonArray getOrLoadReleases(Reporter reporter) throws Exception {
-        if (releases != null) {
-            return releases;
-        }
-        String json = fetchReleasesJson(reporter);
-        if (json == null) {
+    private String findAssetInPages(String assetsUrl, Function<JsonObject, Boolean> assetMatcher, Reporter reporter) {
+        if (assetsUrl == null) {
             return null;
         }
-        return releases = JsonParser.parseString(json).getAsJsonArray();
+        String nextUrl = assetsUrl + "?per_page=100";
+        while (nextUrl != null) {
+            String[] linkHeader = new String[1];
+            JsonArray assetsPage = fetchReleasesPage(nextUrl, linkHeader, reporter);
+            if (assetsPage == null) {
+                return null;
+            }
+            for (JsonElement assetElem : assetsPage) {
+                JsonObject asset = assetElem.getAsJsonObject();
+                if (assetMatcher.apply(asset)) {
+                    String downloadUrl = asset.get("browser_download_url").getAsString();
+                    reporter.setText("Asset found " + downloadUrl);
+                    return downloadUrl;
+                }
+            }
+            nextUrl = parseNextUrl(linkHeader[0]);
+        }
+        return null;
     }
 
     /**
-     * Fetches the raw JSON string of releases from the GitHub API.
+     * Fetches one page of releases from the GitHub API.
      *
+     * @param urlStr the page URL (including per_page and page params)
+     * @param linkHeader a one-element array filled with the raw Link response header
      * @param reporter an object to report progress or status messages
-     * @return the JSON string of releases, or null if an error occurred
+     * @return the JSON array of releases for this page, or null if an error occurred
      */
-    private String fetchReleasesJson(Reporter reporter)  {
-        String urlStr = "https://api.github.com/repos/" + owner + "/" + repository + "/releases";
-        reporter.setText("> Loading GitHub releases: " + urlStr);
-
+    private JsonArray fetchReleasesPage(String urlStr, String[] linkHeader, Reporter reporter) {
         try {
             URL url = new URL(urlStr);
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             try {
                 conn.setRequestMethod("GET");
+                conn.setRequestProperty("Accept", "application/vnd.github+json");
+                conn.setRequestProperty("User-Agent", "mcp-ade");
+                String token = System.getenv("GITHUB_TOKEN");
+                if (token != null && !token.isEmpty()) {
+                    conn.setRequestProperty("Authorization", "Bearer " + token);
+                }
                 int responseCode = conn.getResponseCode();
                 if (responseCode != 200) {
                     throw new RuntimeException("GitHub API returned HTTP " + responseCode);
                 }
+                linkHeader[0] = conn.getHeaderField("Link");
                 try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream()))) {
                     StringBuilder sb = new StringBuilder();
                     String line;
                     while ((line = br.readLine()) != null) {
                         sb.append(line);
                     }
-                    return sb.toString();
+                    return JsonParser.parseString(sb.toString()).getAsJsonArray();
                 }
             } finally {
                 conn.disconnect();
@@ -263,6 +283,29 @@ public class GitHubAssetFetcher implements AssetFetcher {
         }
         catch(Exception e) {
             reporter.setText("Error while loading GitHub releases: ", e);
+        }
+        return null;
+    }
+
+    /**
+     * Parses the URL for the next page from a GitHub Link response header.
+     *
+     * @param linkHeader the raw Link header value, e.g. {@code <url>; rel="next", <url>; rel="last"}
+     * @return the next page URL, or null if there is no next page
+     */
+    private static String parseNextUrl(String linkHeader) {
+        if (linkHeader == null) {
+            return null;
+        }
+        for (String part : linkHeader.split(",")) {
+            part = part.trim();
+            if (part.endsWith("; rel=\"next\"")) {
+                int start = part.indexOf('<');
+                int end = part.indexOf('>');
+                if (start >= 0 && end > start) {
+                    return part.substring(start + 1, end);
+                }
+            }
         }
         return null;
     }

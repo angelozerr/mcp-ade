@@ -18,19 +18,19 @@
       "name": "Download Eclipse Temurin JDK",
       "github": {
         "owner": "adoptium",
-        "repository": "temurin21-binaries",
+        "repository": "temurin25-binaries",
         "prerelease": false,
         "asset": {
           "windows": {
-            "x86_64": "OpenJDK21U-jdk_x64_windows_hotspot_*.zip"
+            "x86_64": "OpenJDK25U-jdk_x64_windows_hotspot_*.zip"
           },
           "unix": {
-            "x86_64": "OpenJDK21U-jdk_x64_linux_hotspot_*.tar.gz",
-            "arm64": "OpenJDK21U-jdk_aarch64_linux_hotspot_*.tar.gz"
+            "x86_64": "OpenJDK25U-jdk_x64_linux_hotspot_*.tar.gz",
+            "arm64": "OpenJDK25U-jdk_aarch64_linux_hotspot_*.tar.gz"
           },
           "mac": {
-            "x86_64": "OpenJDK21U-jdk_x64_mac_hotspot_*.tar.gz",
-            "arm64": "OpenJDK21U-jdk_aarch64_mac_hotspot_*.tar.gz"
+            "x86_64": "OpenJDK25U-jdk_x64_mac_hotspot_*.tar.gz",
+            "arm64": "OpenJDK25U-jdk_aarch64_mac_hotspot_*.tar.gz"
           }
         }
       },
