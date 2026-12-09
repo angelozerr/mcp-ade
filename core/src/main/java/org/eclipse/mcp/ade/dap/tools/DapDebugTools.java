@@ -20,6 +20,7 @@ import org.eclipse.mcp.ade.dap.server.DapServerResolver;
 import org.eclipse.mcp.ade.dap.session.DapSession;
 import org.eclipse.mcp.ade.operation.OperationActor;
 import org.eclipse.mcp.ade.dap.session.DapSessionManager;
+import org.eclipse.mcp.ade.installer.InstallationStatus;
 import org.eclipse.mcp.ade.operation.OperationContext;
 import org.eclipse.mcp.ade.operation.OperationEntry;
 import org.eclipse.mcp.ade.operation.OperationTracker;
@@ -27,6 +28,7 @@ import org.eclipse.mcp.ade.progress.ProgressContext;
 import org.eclipse.mcp.ade.progress.ProgressMonitor;
 import org.eclipse.mcp.ade.progress.ProgressMonitorManager;
 import org.eclipse.mcp.ade.progress.ProgressStep;
+import org.eclipse.mcp.ade.progress.TaskProgressMonitor;
 import org.eclipse.mcp.ade.tools.ToolArgDescriptions;
 import org.eclipse.mcp.ade.tools.ToolException;
 import org.eclipse.mcp.ade.utils.MapUtils;
@@ -34,6 +36,8 @@ import io.quarkiverse.mcp.server.Cancellation;
 import io.quarkiverse.mcp.server.Progress;
 import io.quarkiverse.mcp.server.Tool;
 import io.quarkiverse.mcp.server.ToolArg;
+import io.quarkiverse.mcp.server.ToolResponse;
+import io.quarkiverse.mcp.server.tasks.Tasks;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.eclipse.lsp4j.debug.*;
@@ -42,6 +46,7 @@ import org.eclipse.lsp4j.debug.Thread;
 import java.net.URI;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -357,9 +362,49 @@ public class DapDebugTools {
             @ToolArg(description = "Optional session name (auto-generated if not provided)", required = false) String sessionName,
             @ToolArg(description = "Debug mode: true=debug with breakpoints, false=run without debugging (default)", required = false) Boolean debugMode,
             Cancellation cancellation,
-            Progress progress) {
+            Progress progress,
+            Tasks tasks) {
+
+        // If the client supports MCP tasks and the debug adapter (or its runtime) still needs
+        // to be installed, run as a task so the AI agent is not blocked for minutes.
+        if (tasks != null && tasks.isSupported() && needsSetup(debuggerId)) {
+            throw tasks.newTask()
+                    .setPollInterval(Duration.ofSeconds(5))
+                    .setTtl(Duration.ofHours(1))
+                    .setStatusMessage("Installing " + debuggerId)
+                    .setHandler(task -> {
+                        ProgressMonitor taskMonitor = new TaskProgressMonitor(task);
+                        Map<String, Object> result = startDebugging(debuggerId, cwd, configuration, breakpoints,
+                                sessionName, debugMode, taskMonitor).join();
+                        return ToolResponse.structuredSuccess(result);
+                    }, true)
+                    .create();
+        }
+
+        ProgressMonitor progressMonitor = progressMonitorManager.createProgressMonitor(
+                progress, cancellation, ProgressContext.forOperation("start_debugging", "Start debugging"));
         return startDebugging(debuggerId, cwd, configuration, breakpoints,
-                sessionName, debugMode, cancellation, progress).join();
+                sessionName, debugMode, progressMonitor).join();
+    }
+
+    /**
+     * Returns true if the debug adapter or its runtime is not yet installed, meaning
+     * {@link #startDebugging} may take a while (download + extract) before it can launch.
+     */
+    private boolean needsSetup(String debuggerId) {
+        DapServerConfig dapConfig = serverResolver.getEnabledDapConfig(debuggerId);
+        if (dapConfig == null) {
+            return false;
+        }
+        var runtimeConfig = dapConfig.getRuntimeConfig();
+        if (runtimeConfig != null && !isInstalled(runtimeConfig.getStatus())) {
+            return true;
+        }
+        return !isInstalled(dapConfig.getStatus());
+    }
+
+    private static boolean isInstalled(InstallationStatus status) {
+        return status == InstallationStatus.INSTALLED || status == InstallationStatus.ALREADY_INSTALLED;
     }
 
     public CompletableFuture<Map<String, Object>> startDebugging(
@@ -369,8 +414,7 @@ public class DapDebugTools {
             List<Map<String, Object>> breakpoints,
             String sessionName,
             Boolean debugMode,
-            Cancellation cancellation,
-            Progress progress) {
+            ProgressMonitor progressMonitor) {
 
         OperationContext operationContext = operationTracker.startOperation(
                 OperationTracker.resolveToolName("dap"), "tool", cwd);
@@ -389,10 +433,6 @@ public class DapDebugTools {
         }
         operationContext.setArguments(args);
         OperationEntry serverEntry = operationContext.addEntry(debuggerId, debuggerId);
-
-        // Create progress monitor (MCP + Admin WebSocket contributors)
-        ProgressMonitor progressMonitor = progressMonitorManager.createProgressMonitor(
-                progress, cancellation, ProgressContext.forOperation("start_debugging", "Start debugging"));
 
         // Check if the debug adapter exists and is enabled
         DapServerConfig dapConfig = serverResolver.getEnabledDapConfig(debuggerId);
