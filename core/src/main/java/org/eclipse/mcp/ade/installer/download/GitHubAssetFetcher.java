@@ -181,7 +181,7 @@ public class GitHubAssetFetcher implements AssetFetcher {
                                            Function<JsonObject, Boolean> assetMatcher,
                                            Reporter reporter) {
         try {
-            String nextUrl = "https://api.github.com/repos/" + owner + "/" + repository + "/releases?per_page=100";
+            String nextUrl = "https://api.github.com/repos/" + owner + "/" + repository + "/releases?per_page=10";
             while (nextUrl != null) {
                 reporter.setText("> Loading GitHub releases: " + nextUrl);
                 String[] linkHeader = new String[1];
