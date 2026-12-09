@@ -510,8 +510,7 @@ public class JdtLsServer extends LspServer implements InstallerListener {
         List<String> params = new ArrayList<>();
 
         // 1. Java executable
-        String javaHome = System.getProperty("java.home");
-        String javaBin = Paths.get(javaHome, "bin", "java").toString();
+        String javaBin = resolveJavaExecutable();
         params.add(javaBin);
 
         // 2. Java module system arguments (required for Java 9+)
@@ -547,6 +546,25 @@ public class JdtLsServer extends LspServer implements InstallerListener {
 
         LOG.infof("JDT.LS command: %s", String.join(" ", params));
         return params;
+    }
+
+    /**
+     * Resolve Java executable from MCP ADE runtime.
+     * Respects the configured Java runtime (system, embedded, or fallback).
+     */
+    private String resolveJavaExecutable() {
+        var runtimeConfig = getConfig().getRuntimeConfig();
+        if (runtimeConfig != null && runtimeConfig.getResolvedPath() != null) {
+            String resolvedPath = runtimeConfig.getResolvedPath();
+            LOG.infof("Using Java runtime from MCP ADE: %s (source: %s)",
+                    resolvedPath, runtimeConfig.getActiveSource());
+            return resolvedPath;
+        }
+
+        String javaHome = System.getProperty("java.home");
+        String fallback = Paths.get(javaHome, "bin", "java").toString();
+        LOG.debugf("Java runtime not configured in MCP ADE, falling back to system: %s", fallback);
+        return fallback;
     }
 
     /**
