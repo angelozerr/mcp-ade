@@ -25,9 +25,12 @@ import org.eclipse.mcp.ade.utils.OSUtils;
 import org.jboss.logging.Logger;
 
 import java.io.IOException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.ServiceLoader;
@@ -144,20 +147,53 @@ public class DownloadTask extends InstallerTask {
      * Moves all contents of rootDir into its parent (outputPath) and deletes rootDir.
      * Used when an archive contains a single top-level directory with a dynamic name
      * (e.g., clangd_snapshot_20260712/) that should be stripped.
+     *
+     * <p>{@link Files#move} cannot replace a non-empty directory, so when reinstalling/updating
+     * into a destination that already has content (e.g. a previous install), any pre-existing
+     * entry at the target path is deleted first. A failure here is thrown rather than swallowed,
+     * so a broken merge fails the installation instead of silently leaving stale files in place.</p>
      */
     private void stripRootDir(Path rootDir, Path outputPath, InstallerContext context) {
-        try {
-            context.traceInfo("Stripping root directory: " + rootDir.getFileName());
-            try (var children = Files.list(rootDir)) {
-                for (Path child : children.toList()) {
-                    Path target = outputPath.resolve(child.getFileName());
-                    Files.move(child, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                }
+        context.traceInfo("Stripping root directory: " + rootDir.getFileName());
+        try (var children = Files.list(rootDir)) {
+            for (Path child : children.toList()) {
+                Path target = outputPath.resolve(child.getFileName());
+                deleteRecursively(target);
+                Files.move(child, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             }
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to strip root directory: " + rootDir.getFileName(), e);
+        }
+        try {
             Files.deleteIfExists(rootDir);
         } catch (IOException e) {
-            LOG.warnf(e, "Failed to strip root directory: %s", rootDir);
+            LOG.warnf(e, "Failed to delete emptied root directory: %s", rootDir);
         }
+    }
+
+    /**
+     * Recursively deletes a file or directory, if it exists.
+     */
+    private static void deleteRecursively(Path path) throws IOException {
+        if (!Files.exists(path)) {
+            return;
+        }
+        Files.walkFileTree(path, new SimpleFileVisitor<Path>() {
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                Files.delete(file);
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult postVisitDirectory(Path dir, IOException exc) throws IOException {
+                if (exc != null) {
+                    throw exc;
+                }
+                Files.delete(dir);
+                return FileVisitResult.CONTINUE;
+            }
+        });
     }
 
     /**
