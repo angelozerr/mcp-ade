@@ -120,14 +120,19 @@ public class GitHubAssetFetcher implements AssetFetcher {
 
     /**
      * Converts a simple glob pattern (as used in installer config for
-     * {@code tagGlob}/{@code assetPattern}) into a safe, non-backtracking regex.
+     * {@code tagGlob}/{@code assetPattern}) into a regex.
      *
      * <p>Every character that is not a glob metacharacter is escaped before being
      * passed to {@link Pattern#compile}, preventing regex injection. {@code ?}
-     * matches exactly one non-separator character, {@code *} matches a
-     * (possessive, non-backtracking) run of non-separator characters, and
-     * {@code **} matches any sequence including separators. The input length is
-     * capped to guard against pathological patterns.</p>
+     * matches exactly one non-separator character, {@code *} matches a (greedy)
+     * run of non-separator characters, and {@code **} matches any sequence
+     * including separators. Quantifiers must be greedy (not possessive) so that a
+     * literal suffix after a wildcard (e.g. {@code "foo_*.zip"}) can still match —
+     * a possessive quantifier would consume the suffix itself with no way to back
+     * off, so the match would always fail. Inputs here (filenames/tags, pattern
+     * capped at {@value #MAX_GLOB_LENGTH} chars) are far too short for greedy
+     * backtracking on a single wildcard segment to be a performance concern. The
+     * input length is capped to guard against pathological patterns.</p>
      */
     static final class GlobPattern {
 
@@ -149,10 +154,10 @@ public class GitHubAssetFetcher implements AssetFetcher {
                 char c = glob.charAt(i);
                 if (c == '*') {
                     if (i + 1 < n && glob.charAt(i + 1) == '*') {
-                        regex.append(".*+");
+                        regex.append(".*");
                         i += 2;
                     } else {
-                        regex.append("[^/]*+");
+                        regex.append("[^/]*");
                         i++;
                     }
                 } else if (c == '?') {
@@ -194,6 +199,18 @@ public class GitHubAssetFetcher implements AssetFetcher {
     }
 
     /**
+     * Marker thrown by {@link #findAssetInPages} to signal that a page of a release's assets
+     * failed to load, as opposed to having loaded successfully with no matching asset. Carries
+     * no message: the real cause was already reported via {@code reporter.setText} by
+     * {@link #fetchReleasesPage} before this is thrown.
+     */
+    private static final class AssetPageFetchFailedException extends RuntimeException {
+        AssetPageFetchFailedException() {
+            super(null, null, false, false);
+        }
+    }
+
+    /**
      * Finds the download URL for an asset in the latest non-prerelease release matching the given asset filter.
      *
      * @param assetMatcher the filter to select the desired asset
@@ -219,11 +236,22 @@ public class GitHubAssetFetcher implements AssetFetcher {
                                            Function<JsonObject, Boolean> assetMatcher,
                                            Reporter reporter) {
         try {
-            String nextUrl = "https://api.github.com/repos/" + owner + "/" + repository + "/releases?per_page=10";
+            String token = resolveToken();
+            reporter.setText(token != null && !token.isEmpty()
+                    ? "> Using authenticated GitHub API (token configured, 5000 requests/hour)"
+                    : "> Using unauthenticated GitHub API (no token configured, 60 requests/hour)");
+
+            // Each release in the list response embeds its full assets array, so a larger
+            // per_page blows up response size fast (measured: ~5MB at 10, ~15MB at 30, ~46MB
+            // at GitHub's hard cap of 100 for a repo like adoptium/temurin25-binaries) — 100
+            // exceeds DownloadUtils' 20MB response-size guard. 30 keeps comfortable headroom
+            // under that cap while still cutting the number of paginated calls substantially
+            // compared to the previous per_page=10.
+            String nextUrl = "https://api.github.com/repos/" + owner + "/" + repository + "/releases?per_page=30";
             while (nextUrl != null) {
                 reporter.setText("> Loading GitHub releases: " + nextUrl);
                 String[] linkHeader = new String[1];
-                JsonArray page = fetchReleasesPage(nextUrl, linkHeader, reporter);
+                JsonArray page = fetchReleasesPage(nextUrl, linkHeader, reporter, token);
                 if (page == null) {
                     return null;
                 }
@@ -235,7 +263,18 @@ public class GitHubAssetFetcher implements AssetFetcher {
                     String tagName = release.has("tag_name") ? release.get("tag_name").getAsString() : "?";
                     reporter.setText("> Checking release: " + tagName);
                     String assetsUrl = release.has("assets_url") ? release.get("assets_url").getAsString() : null;
-                    String found = findAssetInPages(assetsUrl, assetMatcher, reporter);
+                    String found;
+                    try {
+                        found = findAssetInPages(assetsUrl, assetMatcher, reporter, token);
+                    } catch (AssetPageFetchFailedException e) {
+                        // A page of this release's assets failed to load (network error, rate
+                        // limit, ...) — abort the whole search instead of silently treating it
+                        // like "no match in this release" and moving on, which would waste more
+                        // API calls and ultimately surface a misleading "No asset found" instead
+                        // of the real cause (already recorded via reporter.setText by
+                        // fetchReleasesPage's catch block).
+                        return null;
+                    }
                     if (found != null) {
                         return found;
                     }
@@ -258,16 +297,17 @@ public class GitHubAssetFetcher implements AssetFetcher {
      * @param reporter an object to report progress or status messages
      * @return the browser_download_url of the matching asset, or null if not found
      */
-    private String findAssetInPages(String assetsUrl, Function<JsonObject, Boolean> assetMatcher, Reporter reporter) {
+    private String findAssetInPages(String assetsUrl, Function<JsonObject, Boolean> assetMatcher, Reporter reporter,
+                                     String token) {
         if (assetsUrl == null) {
             return null;
         }
         String nextUrl = assetsUrl + "?per_page=100";
         while (nextUrl != null) {
             String[] linkHeader = new String[1];
-            JsonArray assetsPage = fetchReleasesPage(nextUrl, linkHeader, reporter);
+            JsonArray assetsPage = fetchReleasesPage(nextUrl, linkHeader, reporter, token);
             if (assetsPage == null) {
-                return null;
+                throw new AssetPageFetchFailedException();
             }
             for (JsonElement assetElem : assetsPage) {
                 JsonObject asset = assetElem.getAsJsonObject();
@@ -288,14 +328,14 @@ public class GitHubAssetFetcher implements AssetFetcher {
      * @param urlStr the page URL (including per_page and page params)
      * @param linkHeader a one-element array filled with the raw Link response header
      * @param reporter an object to report progress or status messages
+     * @param token the GitHub token to authenticate with, or {@code null}/empty for none
      * @return the JSON array of releases for this page, or null if an error occurred
      */
-    private JsonArray fetchReleasesPage(String urlStr, String[] linkHeader, Reporter reporter) {
+    private JsonArray fetchReleasesPage(String urlStr, String[] linkHeader, Reporter reporter, String token) {
         try {
             Map<String, String> headers = new LinkedHashMap<>();
             headers.put("Accept", "application/vnd.github+json");
             headers.put("User-Agent", "mcp-ade");
-            String token = System.getenv("GITHUB_TOKEN");
             if (token != null && !token.isEmpty()) {
                 headers.put("Authorization", "Bearer " + token);
             }
@@ -308,6 +348,30 @@ public class GitHubAssetFetcher implements AssetFetcher {
             reporter.setText("Error while loading GitHub releases: ", e);
         }
         return null;
+    }
+
+    /**
+     * Resolves the GitHub token: the admin-configured {@code github.token} setting takes
+     * priority, falling back to the {@code GITHUB_TOKEN} environment variable. {@link
+     * org.eclipse.mcp.ade.configuration.ApplicationConfiguration} is a CDI bean, but this
+     * class is a plain POJO constructed directly from installer JSON with no DI — so the
+     * bean is looked up on demand via Arc, the same bridge pattern already used elsewhere
+     * (e.g. {@code ActivityAdminResource}) to reach CDI beans from non-managed code.
+     */
+    private static String resolveToken() {
+        try {
+            var config = io.quarkus.arc.Arc.container()
+                    .instance(org.eclipse.mcp.ade.configuration.ApplicationConfiguration.class).get();
+            if (config != null) {
+                String token = config.getGithubToken();
+                if (token != null) {
+                    return token;
+                }
+            }
+        } catch (RuntimeException e) {
+            // Arc container not available (e.g. outside a running Quarkus app) — fall back to env var.
+        }
+        return System.getenv("GITHUB_TOKEN");
     }
 
     /**

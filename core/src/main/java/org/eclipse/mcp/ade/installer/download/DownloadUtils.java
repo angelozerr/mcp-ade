@@ -270,10 +270,46 @@ public class DownloadUtils {
         HttpResponse<InputStream> response = sendFollowingRedirects(url, headers, authorizationAllowedHosts);
         try (InputStream in = response.body()) {
             if (response.statusCode() != 200) {
-                throw new IOException("Request failed with status " + response.statusCode() + ": " + url);
+                throw new IOException("Request failed with status " + response.statusCode() + ": " + url
+                        + describeErrorResponse(response, in));
             }
             byte[] bytes = readBounded(in, MAX_TEXT_RESPONSE_BYTES, url);
             return new TextResult(new String(bytes, StandardCharsets.UTF_8), response.headers());
+        }
+    }
+
+    /**
+     * Builds a human-readable explanation for a non-200 API response: GitHub's rate-limit
+     * reset time when the headers indicate one, otherwise the response body's JSON
+     * {@code message} field (or the raw body, truncated) when present. Never throws — this
+     * is best-effort diagnostic text appended to an already-failing request.
+     */
+    private static String describeErrorResponse(HttpResponse<InputStream> response, InputStream in) {
+        try {
+            if ("0".equals(response.headers().firstValue("X-RateLimit-Remaining").orElse(null))) {
+                String resetHeader = response.headers().firstValue("X-RateLimit-Reset").orElse(null);
+                String resetAt = resetHeader != null
+                        ? java.time.Instant.ofEpochSecond(Long.parseLong(resetHeader)).toString()
+                        : "later";
+                return " — GitHub API rate limit exceeded, resets at " + resetAt
+                        + ". Set the GITHUB_TOKEN environment variable to raise the limit (60/hour unauthenticated vs. 5000/hour authenticated).";
+            }
+            byte[] bytes = readBounded(in, 4096, "error response");
+            if (bytes.length == 0) {
+                return "";
+            }
+            String body = new String(bytes, StandardCharsets.UTF_8);
+            try {
+                var json = com.google.gson.JsonParser.parseString(body);
+                if (json.isJsonObject() && json.getAsJsonObject().has("message")) {
+                    return ": " + json.getAsJsonObject().get("message").getAsString();
+                }
+            } catch (RuntimeException ignored) {
+                // Not JSON — fall through to raw body
+            }
+            return ": " + body.strip();
+        } catch (Exception e) {
+            return "";
         }
     }
 
@@ -313,13 +349,7 @@ public class DownloadUtils {
             HttpClient client = target.pinnedAddress() != null
                     ? pinnedClientFor(uri.getHost())
                     : SHARED_CLIENT;
-            HttpResponse<InputStream> response;
-            try {
-                response = client.send(requestBuilder.build(), HttpResponse.BodyHandlers.ofInputStream());
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IOException("Request interrupted: " + currentUrl, e);
-            }
+            HttpResponse<InputStream> response = sendWithTransientRetry(client, requestBuilder.build());
 
             int status = response.statusCode();
             if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
@@ -337,6 +367,48 @@ public class DownloadUtils {
             return response;
         }
         throw new IOException("Too many redirects (> " + MAX_REDIRECTS + ") for: " + initialUrl);
+    }
+
+    /** Short backoff schedule for transient upstream errors (502/503/504); one retry per entry. */
+    private static final long[] TRANSIENT_RETRY_BACKOFF_MILLIS = {500, 1500};
+
+    /**
+     * Sends a request, retrying a transient upstream error (502/503/504 — e.g. a brief
+     * GitHub API backend hiccup, confirmed to happen in practice and to clear itself within
+     * seconds) a couple of times with a short backoff before giving up and returning the
+     * last (failing) response to the caller as-is.
+     */
+    private static HttpResponse<InputStream> sendWithTransientRetry(HttpClient client, HttpRequest request)
+            throws IOException {
+        for (int attempt = 0; ; attempt++) {
+            HttpResponse<InputStream> response;
+            try {
+                response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Request interrupted: " + request.uri(), e);
+            }
+            boolean transientError = isTransientServerError(response.statusCode());
+            if (!transientError || attempt >= TRANSIENT_RETRY_BACKOFF_MILLIS.length) {
+                return response;
+            }
+            try {
+                response.body().close();
+            } catch (IOException ignored) {
+            }
+            LOG.debugf("Transient status %d from %s, retrying in %dms", Integer.valueOf(response.statusCode()),
+                    request.uri(), Long.valueOf(TRANSIENT_RETRY_BACKOFF_MILLIS[attempt]));
+            try {
+                Thread.sleep(TRANSIENT_RETRY_BACKOFF_MILLIS[attempt]);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Retry wait interrupted: " + request.uri(), e);
+            }
+        }
+    }
+
+    private static boolean isTransientServerError(int status) {
+        return status == 502 || status == 503 || status == 504;
     }
 
     /**
@@ -393,11 +465,28 @@ public class DownloadUtils {
      * preserved; the original hostname is carried separately via {@link #hostHeaderValue} and
      * {@link #pinnedClientFor} so that the "Host" header and TLS SNI/certificate verification
      * still target the real hostname.
+     *
+     * <p>Built via the single-String {@link URI#URI(String)} constructor rather than the
+     * component constructor: the component constructor treats {@code getRawPath()}/
+     * {@code getRawQuery()} as unescaped input and re-quotes them, which escapes the
+     * {@code %} of any percent-encoded character already present (e.g. a release tag's
+     * {@code %2B} becomes {@code %252B}), breaking any URL whose path or query contains
+     * one. Parsing a pre-assembled string instead leaves already-escaped sequences intact.</p>
      */
     private static URI withPinnedAddress(URI uri, InetAddress address) throws IOException {
         try {
-            return new URI(uri.getScheme(), null, address.getHostAddress(), uri.getPort(),
-                    uri.getRawPath(), uri.getRawQuery(), null);
+            StringBuilder sb = new StringBuilder();
+            sb.append(uri.getScheme()).append("://").append(address.getHostAddress());
+            if (uri.getPort() != -1) {
+                sb.append(':').append(uri.getPort());
+            }
+            if (uri.getRawPath() != null) {
+                sb.append(uri.getRawPath());
+            }
+            if (uri.getRawQuery() != null) {
+                sb.append('?').append(uri.getRawQuery());
+            }
+            return new URI(sb.toString());
         } catch (URISyntaxException e) {
             throw new IOException("Failed to pin connection to resolved address " +
                     address.getHostAddress() + " for " + uri, e);
