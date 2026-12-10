@@ -11,7 +11,7 @@ export function renderProgressBadge(label, statusClass, progressPercent, message
     return `
         <div class="progress-badge ${statusClass}">
             <div class="progress-badge-header">
-                <span class="progress-badge-label">${label}</span>
+                <span class="progress-badge-label">${escapeHtml(label)}</span>
                 <span class="progress-badge-percent">${percent}%</span>
             </div>
             <div class="progress-bar-container">

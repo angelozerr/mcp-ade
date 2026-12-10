@@ -3,6 +3,7 @@ import { renderSettingsPanel, renderServerSetting } from './admin-settings.js';
 import { renderServerDiagram } from './diagram.js';
 import { registerActions } from './event-delegation.js';
 import { showToast } from './toast.js';
+import { escapeHtml } from './trace-renderer.js';
 
 export function renderLoadingPlaceholder() {
     return '<div class="servers-placeholder"><div class="spinner"></div>Loading...</div>';
@@ -27,21 +28,22 @@ const SERVER_ACTIONS = { lsp: 'switchToLspServer', dap: 'switchToDapServer', bsp
 export function renderServerLink(serverType, serverId, opts = {}) {
     const icon = SERVER_ICONS[serverType] || '📦';
     const action = SERVER_ACTIONS[serverType];
-    const name = opts.name || getServerName(serverId);
+    const name = escapeHtml(opts.name || getServerName(serverId));
+    const safeServerId = escapeHtml(serverId);
     const extraClass = opts.cssClass || '';
     const extraHTML = opts.extra || '';
-    const titleAttr = opts.title ? ` title="${opts.title}"` : '';
-    return `<div class="extension-server-item cursor-pointer ${extraClass}" data-action="${action}" data-server-id="${serverId}"${titleAttr}><span><span class="server-source-icon">${icon}</span> <span class="nav-link">${name}</span> <span class="text-dimmed font-sm">(${serverId})</span></span>${extraHTML}</div>`;
+    const titleAttr = opts.title ? ` title="${escapeHtml(opts.title)}"` : '';
+    return `<div class="extension-server-item cursor-pointer ${extraClass}" data-action="${action}" data-server-id="${safeServerId}"${titleAttr}><span><span class="server-source-icon">${icon}</span> <span class="nav-link">${name}</span> <span class="text-dimmed font-sm">(${safeServerId})</span></span>${extraHTML}</div>`;
 }
 
 export function renderRuntimeLink(runtimeId, runtimeName) {
-    const name = runtimeName || getRuntimeName(runtimeId);
-    return `<span class="nav-link" data-action="navigateToRuntime" data-runtime-id="${runtimeId}">${name}</span>`;
+    const name = escapeHtml(runtimeName || getRuntimeName(runtimeId));
+    return `<span class="nav-link" data-action="navigateToRuntime" data-runtime-id="${escapeHtml(runtimeId)}">${name}</span>`;
 }
 
 export function renderExtensionLink(extensionId, extensionName) {
-    const label = extensionName || extensionId;
-    return `<span class="nav-link" data-action="navigateToExtension" data-extension-id="${extensionId}">${label}</span>`;
+    const label = escapeHtml(extensionName || extensionId);
+    return `<span class="nav-link" data-action="navigateToExtension" data-extension-id="${escapeHtml(extensionId)}">${label}</span>`;
 }
 
 export function renderDocumentSelector(selectors) {
@@ -52,9 +54,9 @@ export function renderDocumentSelector(selectors) {
         const isSimple = selector.language && !selector.scheme && !selector.pattern;
         return `
         <div class="selector-item${isSimple ? ' selector-item-inline' : ''}">
-            ${selector.language ? `<span class="selector-tag selector-tag-link" data-action="navigateToLanguage" data-language-id="${selector.language}">language: ${selector.language}</span>` : ''}
-            ${selector.scheme ? `<span class="selector-tag">scheme: ${selector.scheme}</span>` : ''}
-            ${selector.pattern ? `<span class="selector-tag">pattern: ${selector.pattern}</span>` : ''}
+            ${selector.language ? `<span class="selector-tag selector-tag-link" data-action="navigateToLanguage" data-language-id="${escapeHtml(selector.language)}">language: ${escapeHtml(selector.language)}</span>` : ''}
+            ${selector.scheme ? `<span class="selector-tag">scheme: ${escapeHtml(selector.scheme)}</span>` : ''}
+            ${selector.pattern ? `<span class="selector-tag">pattern: ${escapeHtml(selector.pattern)}</span>` : ''}
         </div>`;
     }).join('')}</div>`;
 }
@@ -75,7 +77,7 @@ export function renderBadge(statusClass, label, opts) {
         const pct = Math.round(opts.progress);
         style = ` style="background: linear-gradient(90deg, color-mix(in srgb, var(--status-${statusClass}-bg), #000 25%) ${pct}%, var(--status-${statusClass}-bg) ${pct}%)"`;
     }
-    return `<span class="${classes.join(' ')}"${style}>${label}</span>`;
+    return `<span class="${classes.join(' ')}"${style}>${escapeHtml(label)}</span>`;
 }
 
 /**
@@ -131,11 +133,11 @@ export function renderExtensionSection(data, serverType) {
             <span class="detail-label">Extension:</span>
             <span class="detail-value">${renderExtensionLink(data.extensionId, data.extensionName)}</span>
         </div>
-        <div class="detail-row detail-status-row${extDisabled ? ' server-disabled-by-extension' : ''}" data-server-id="${data.id}" data-extension-id="${data.extensionId}">
+        <div class="detail-row detail-status-row${extDisabled ? ' server-disabled-by-extension' : ''}" data-server-id="${escapeHtml(data.id)}" data-extension-id="${escapeHtml(data.extensionId)}">
             <span class="detail-label">Status:</span>
             <span class="detail-value">
                 <label class="toggle-switch">
-                    <input type="checkbox" ${checked} data-action="${toggleAction}" data-server-id="${data.id}">
+                    <input type="checkbox" ${checked} data-action="${toggleAction}" data-server-id="${escapeHtml(data.id)}">
                     <span class="toggle-slider"></span>
                 </label>
             </span>
@@ -193,6 +195,14 @@ export function showAlert(title, message) {
     ]);
 }
 
+/**
+ * Shows the confirmation modal.
+ * `message` is trusted, hardcoded HTML (it needs real structure: lists, bold
+ * text, etc.) and is assigned via innerHTML. Any dynamic/server-derived value
+ * embedded in it (workspace names, server ids, ...) MUST be escaped with
+ * escapeHtml() by the caller before being interpolated — never pass raw
+ * user- or server-supplied text here.
+ */
 export function showConfirmModal(title, message, onConfirm) {
     const titleEl = document.getElementById('confirm-modal-title');
     const messageEl = document.getElementById('confirm-modal-message');
@@ -231,9 +241,9 @@ export function buildInstallerControlsHTML(serverId, installAction) {
     const isInstalled = status === 'INSTALLED' || status === 'ALREADY_INSTALLED';
     const installLabel = isInstalled ? '⟳ Reinstall' : '▶ Install';
     const installTitle = isInstalled ? 'Reinstall this server (force)' : 'Install this server (force)';
-    return `<div class="console-controls" id="installer-controls-${serverId}">
-        <button class="console-btn" data-action="${installAction}" data-server-id="${serverId}" title="${installTitle}" ${installing ? 'disabled' : ''}>${installLabel}</button>
-        <button class="console-btn console-btn-danger" data-action="cancelServerInstall" data-server-id="${serverId}" title="Cancel installation" style="${installing ? '' : 'display:none'}">✕ Cancel</button>
+    return `<div class="console-controls" id="installer-controls-${escapeHtml(serverId)}">
+        <button class="console-btn" data-action="${installAction}" data-server-id="${escapeHtml(serverId)}" title="${installTitle}" ${installing ? 'disabled' : ''}>${installLabel}</button>
+        <button class="console-btn console-btn-danger" data-action="cancelServerInstall" data-server-id="${escapeHtml(serverId)}" title="Cancel installation" style="${installing ? '' : 'display:none'}">✕ Cancel</button>
     </div>`;
 }
 
@@ -268,13 +278,14 @@ async function cancelServerInstall(serverId) {
     const taskId = `install-${serverId}`;
     let apiPath;
     if (state.runtimeConfigs?.[serverId]) {
-        apiPath = `/api/admin/runtimes/progress/${encodeURIComponent(taskId)}/cancel`;
+        // Runtime task cancellation is destructive and requires explicit confirmation server-side.
+        apiPath = `/api/admin/runtimes/progress/${encodeURIComponent(taskId)}/cancel?confirm=true`;
     } else {
         const apiType = state.bspConfigs?.[serverId] ? 'bsp' : state.dapConfigs?.[serverId] ? 'dap' : 'lsp';
         apiPath = `/api/admin/${apiType}/progress/${encodeURIComponent(taskId)}/cancel`;
     }
     try {
-        const response = await fetch(apiPath, { method: 'POST' });
+        const response = await window.mcpAdeAuth.fetch(apiPath, { method: 'POST' });
         if (!response.ok) {
             console.error('Failed to cancel install:', await response.json());
         }
@@ -294,7 +305,7 @@ export async function runServerInstaller(serverId, force, outputDivId, installUr
     state.installStatus[serverId] = 'installing';
 
     outputDiv.innerHTML = `
-        <div class="install-output-header text-success mb-sm">Installing ${serverId}...</div>
+        <div class="install-output-header text-success mb-sm">Installing ${escapeHtml(serverId)}...</div>
         <div id="install-progress-bar" class="bg-input mb-sm d-none" style="height: 4px; border-radius: 2px;">
             <div id="install-progress-fill" style="height: 100%; background: var(--color-success); border-radius: 2px; width: 0%; transition: width 0.3s;"></div>
         </div>
@@ -309,7 +320,7 @@ export async function runServerInstaller(serverId, force, outputDivId, installUr
 
     try {
         const url = force ? `${installUrl}${installUrl.includes('?') ? '&' : '?'}force=true` : installUrl;
-        const response = await fetch(url, { method: 'POST' });
+        const response = await window.mcpAdeAuth.fetch(url, { method: 'POST' });
 
         if (!response.ok) {
             state.installOutputServerId = null;
@@ -322,7 +333,7 @@ export async function runServerInstaller(serverId, force, outputDivId, installUr
         state.installOutputServerId = null;
         state.installingServers.delete(serverId);
         updateInstallerButtons(serverId, false);
-        outputDiv.innerHTML = `<div class="text-error">Installation failed: ${error.message}</div>`;
+        outputDiv.innerHTML = `<div class="text-error">Installation failed: ${escapeHtml(error.message)}</div>`;
     }
 }
 
@@ -432,7 +443,7 @@ export function restoreInstallOutput(serverId, outputDivId) {
     const isInstalling = status === 'installing';
     const isFailed = status === 'failed';
     const isCompleted = status === 'completed';
-    const headerText = isInstalling ? `Installing ${serverId}...`
+    const headerText = isInstalling ? `Installing ${escapeHtml(serverId)}...`
         : isFailed ? 'Installation failed'
         : 'Installation completed';
     const headerColor = isFailed ? 'var(--color-error-text)' : 'var(--color-success)';
@@ -513,14 +524,14 @@ export function updateInstallBadgeInList(serverId) {
 
 export function renderServerNameHeader(server, opts = {}) {
     const icon = opts.icon || '🚀';
-    const name = opts.name || server.name || server.id;
+    const name = escapeHtml(opts.name || server.name || server.id);
     const nameExtra = opts.nameExtra || '';
     const toggleAction = opts.toggleAction;
     const installBadgeHTML = server.hasInstaller ? getInstallStatusBadge(server) : '';
 
     return `
         <div class="server-name d-flex align-center justify-between">
-            <span${opts.iconTitle ? ` title="${opts.iconTitle}"` : ''}>
+            <span${opts.iconTitle ? ` title="${escapeHtml(opts.iconTitle)}"` : ''}>
                 <span class="server-source-icon">${icon}</span>
                 ${name}${nameExtra}
             </span>
@@ -528,7 +539,7 @@ export function renderServerNameHeader(server, opts = {}) {
                 <span class="install-badge-container">${installBadgeHTML}</span>
                 ${toggleAction ? `
                 <label class="toggle-switch" onclick="event.stopPropagation()">
-                    <input type="checkbox" ${server.enabled && server.extensionEnabled !== false ? 'checked' : ''} data-action="${toggleAction}" data-server-id="${server.id}">
+                    <input type="checkbox" ${server.enabled && server.extensionEnabled !== false ? 'checked' : ''} data-action="${toggleAction}" data-server-id="${escapeHtml(server.id)}">
                     <span class="toggle-slider"></span>
                 </label>
                 ` : ''}
@@ -555,7 +566,7 @@ export function initModalOverlay() {
 
 export async function loadInstallerJsonEditor(serverId, editorId) {
     try {
-        const response = await fetch(`${getServerApiBase(serverId)}/${serverId}/installer`);
+        const response = await window.mcpAdeAuth.fetch(`${getServerApiBase(serverId)}/${serverId}/installer`);
         if (!response.ok) throw new Error('Failed to load installer.json');
         const installerJson = await response.json();
         const editor = document.getElementById(editorId);
@@ -572,7 +583,7 @@ export async function saveInstallerJsonEditor(serverId, editorId) {
     if (!editor) return;
     try {
         const installerJson = JSON.parse(editor.value);
-        const response = await fetch(`${getServerApiBase(serverId)}/${serverId}/installer`, {
+        const response = await window.mcpAdeAuth.fetch(`${getServerApiBase(serverId)}/${serverId}/installer`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(installerJson)
@@ -613,13 +624,13 @@ export async function toggleServerEnabled(serverType, serverId, enabled, configs
                 for (const cb of checkboxes) cb.checked = false;
                 return;
             }
-            await fetch(`/api/admin/extensions/${encodeURIComponent(config.extensionId)}/enable`, { method: 'POST' });
+            await window.mcpAdeAuth.fetch(`/api/admin/extensions/${encodeURIComponent(config.extensionId)}/enable`, { method: 'POST' });
         }
     }
 
     const action = enabled ? 'enable' : 'disable';
     try {
-        const response = await fetch(`/api/admin/extensions/${serverType}/servers/${serverId}/${action}`, { method: 'POST' });
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/extensions/${serverType}/servers/${serverId}/${action}`, { method: 'POST' });
         if (response.ok) {
             showToast('Settings saved');
         }
@@ -633,7 +644,7 @@ export async function changeServerTraceLevel(protocol, serverId, level) {
         state.traceLevels[`${protocol}.${serverId}`] = level;
     }
     try {
-        const response = await fetch(`/api/admin/traces/${protocol}/${serverId}`, {
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/traces/${protocol}/${serverId}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ traceLevel: level })

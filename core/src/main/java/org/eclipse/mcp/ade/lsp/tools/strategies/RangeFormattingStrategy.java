@@ -105,7 +105,7 @@ public class RangeFormattingStrategy implements LspRequestExecutor.LspRequestStr
                 .toList();
 
         if (params.isApply()) {
-            TextEditApplier.applyTextEdits(params.getFileUri(), allEdits);
+            TextEditApplier.applyTextEdits(params.getCwd(), params.getFileUri(), allEdits);
         }
 
         return LspJsonFormatter.toJson(LspJsonFormatter.textEditsResult(allEdits, params.isApply()));

@@ -11,6 +11,7 @@ import { registerActions } from './event-delegation.js';
 import { showToast } from './toast.js';
 import { ensureToolsLoaded, invalidateToolsCache, getToolsForExtension, renderToolsPanel } from './shared-tools.js';
 import { LanguageFilter } from './language-filter.js';
+import { escapeHtml } from './trace-renderer.js';
 
 let switchTabCallback = null;
 export function setSwitchTabCallback(cb) { switchTabCallback = cb; }
@@ -50,7 +51,7 @@ function renderExtensionsList() {
     extLanguageFilter.getItemsContainer().innerHTML = extensions.map(ext => {
         const isActive = state.selectedExtension === ext.id ? 'active' : '';
         const disabledClass = !ext.enabled ? 'extension-disabled' : '';
-        const sourceBadge = `<span class="extension-source-badge ${ext.source.toLowerCase()}">${ext.source}</span>`;
+        const sourceBadge = `<span class="extension-source-badge ${escapeHtml(ext.source.toLowerCase())}">${escapeHtml(ext.source)}</span>`;
         const counts = [];
         const lspCount = ext.lspCount ?? ext.lspServers?.length ?? 0;
         const dapCount = ext.dapCount ?? ext.dapServers?.length ?? 0;
@@ -67,15 +68,15 @@ function renderExtensionsList() {
         }
 
         return `
-            <div class="extension-item ${isActive} ${disabledClass}" data-action="showExtensionDetails" data-extension-id="${ext.id}">
+            <div class="extension-item ${isActive} ${disabledClass}" data-action="showExtensionDetails" data-extension-id="${escapeHtml(ext.id)}">
                 <div class="d-flex align-center justify-between">
-                    <span class="extension-name">${ext.name || ext.id}${sourceBadge}</span>
+                    <span class="extension-name">${escapeHtml(ext.name || ext.id)}${sourceBadge}</span>
                     <label class="toggle-switch" onclick="event.stopPropagation()">
-                        <input type="checkbox" ${ext.enabled ? 'checked' : ''} data-action="toggleExtensionEnabled" data-extension-id="${ext.id}">
+                        <input type="checkbox" ${ext.enabled ? 'checked' : ''} data-action="toggleExtensionEnabled" data-extension-id="${escapeHtml(ext.id)}">
                         <span class="toggle-slider"></span>
                     </label>
                 </div>
-                ${ext.description ? `<div class="extension-description">${ext.description}</div>` : ''}
+                ${ext.description ? `<div class="extension-description">${escapeHtml(ext.description)}</div>` : ''}
                 <div class="extension-id">${counts.length > 0 ? counts.join(', ') : 'No servers'}</div>
             </div>
         `;
@@ -132,13 +133,13 @@ export async function showExtensionDetails(extensionId, scroll) {
     const ext = state.extensionsData.find(e => e.id === extensionId);
     if (!ext) return;
 
-    const sourceBadge = `<span class="extension-source-badge ${ext.source.toLowerCase()}">${ext.source}</span>`;
+    const sourceBadge = `<span class="extension-source-badge ${escapeHtml(ext.source.toLowerCase())}">${escapeHtml(ext.source)}</span>`;
 
     document.getElementById('console-area').innerHTML = `
         <div class="console-header">
             <div class="console-title">
                 <span class="server-source-icon">🧩</span>
-                ${ext.name || ext.id} ${sourceBadge}
+                ${escapeHtml(ext.name || ext.id)} ${sourceBadge}
             </div>
         </div>
         <div class="details-panel text-primary detail-content">
@@ -146,7 +147,7 @@ export async function showExtensionDetails(extensionId, scroll) {
 
             <div class="detail-row">
                 <span class="detail-label">ID:</span>
-                <span class="detail-value">${ext.id}</span>
+                <span class="detail-value">${escapeHtml(ext.id)}</span>
             </div>
 
             <div class="detail-row">
@@ -157,14 +158,14 @@ export async function showExtensionDetails(extensionId, scroll) {
             ${ext.description ? `
             <div class="detail-row">
                 <span class="detail-label">Description:</span>
-                <span class="detail-value">${ext.description}</span>
+                <span class="detail-value">${escapeHtml(ext.description)}</span>
             </div>` : ''}
 
             <div class="detail-row">
                 <span class="detail-label">Status:</span>
                 <span class="detail-value">
                     <label class="toggle-switch">
-                        <input type="checkbox" ${ext.enabled ? 'checked' : ''} data-action="toggleExtensionEnabled" data-extension-id="${ext.id}">
+                        <input type="checkbox" ${ext.enabled ? 'checked' : ''} data-action="toggleExtensionEnabled" data-extension-id="${escapeHtml(ext.id)}">
                         <span class="toggle-slider"></span>
                     </label>
                 </span>
@@ -206,9 +207,10 @@ function buildServerItemHTML(ext, server, serverType) {
     } else if (!server.enabled) {
         cssClass = 'server-disabled';
     }
+    // Note: renderServerLink() escapes opts.title itself, so pass the raw value here.
     const title = extensionDisabled ? `Disabled because extension '${ext.id}' is disabled` : '';
     const checked = server.enabled && !extensionDisabled ? 'checked' : '';
-    const toggle = `<label class="toggle-switch"><input type="checkbox" ${checked} data-action="toggleExtensionServerEnabled" data-server-type="${serverType}" data-server-id="${server.id}"><span class="toggle-slider"></span></label>`;
+    const toggle = `<label class="toggle-switch"><input type="checkbox" ${checked} data-action="toggleExtensionServerEnabled" data-server-type="${serverType}" data-server-id="${escapeHtml(server.id)}"><span class="toggle-slider"></span></label>`;
     return renderServerLink(serverType, server.id, { name: server.name, cssClass, extra: toggle, title });
 }
 
@@ -246,7 +248,7 @@ function buildExtensionDetailHTML(ext) {
 
     const removeButton = ext.source === 'USER' ? `
         <div class="mt-2xl border-top-subtle" style="padding-top: 1.5rem;">
-            <button class="btn-danger" data-action="removeExtension" data-extension-id="${ext.id}">
+            <button class="btn-danger" data-action="removeExtension" data-extension-id="${escapeHtml(ext.id)}">
                 Remove Extension
             </button>
         </div>
@@ -405,11 +407,6 @@ const SERVER_TEMPLATES = {
     }, null, 2)
 };
 
-function escapeHtml(str) {
-    if (!str) return '';
-    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
 function upsertExtension(ext) {
     if (!state.extensionConfigs) {
         state.extensionConfigs = [ext];
@@ -507,7 +504,7 @@ async function addExtensionFromZip() {
         formData.append('extensionId', extensionId);
         formData.append('file', selectedFile);
 
-        const response = await fetch('/api/admin/extensions/upload', {
+        const response = await window.mcpAdeAuth.fetch('/api/admin/extensions/upload', {
             method: 'POST',
             body: formData
         });
@@ -580,7 +577,7 @@ async function addAllServersFromJson() {
             const body = { serverType: entry.type, serverJson: entry.json };
             if (extensionId) body.extensionId = extensionId;
 
-            const response = await fetch('/api/admin/extensions/server/json', {
+            const response = await window.mcpAdeAuth.fetch('/api/admin/extensions/server/json', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body)
@@ -625,7 +622,11 @@ async function removeExtension(extensionId) {
     if (!confirmed) return;
 
     try {
-        const response = await fetch(`/api/admin/extensions/${encodeURIComponent(extensionId)}`, { method: 'DELETE' });
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/extensions/${encodeURIComponent(extensionId)}`, {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ confirm: true })
+        });
         const result = await response.json();
 
         if (response.ok) {
@@ -650,7 +651,13 @@ async function removeExtension(extensionId) {
 async function toggleExtensionEnabled(extensionId, enabled) {
     const action = enabled ? 'enable' : 'disable';
     try {
-        const response = await fetch(`/api/admin/extensions/${encodeURIComponent(extensionId)}/${action}`, { method: 'POST' });
+        const options = { method: 'POST' };
+        if (!enabled) {
+            // Disabling is a destructive action and requires explicit confirmation server-side.
+            options.headers = { 'Content-Type': 'application/json' };
+            options.body = JSON.stringify({ confirm: true });
+        }
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/extensions/${encodeURIComponent(extensionId)}/${action}`, options);
         if (response.ok) {
             showToast('Settings saved');
         }
@@ -665,7 +672,7 @@ async function toggleExtensionEnabled(extensionId, enabled) {
 async function toggleExtensionToolsEnabled(extensionId, enabled) {
     const action = enabled ? 'enable' : 'disable';
     try {
-        const response = await fetch(`/api/admin/extensions/${encodeURIComponent(extensionId)}/tools/${action}`, { method: 'POST' });
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/extensions/${encodeURIComponent(extensionId)}/tools/${action}`, { method: 'POST' });
         if (response.ok) {
             const ext = state.extensionsData.find(e => e.id === extensionId);
             if (ext) ext.toolsEnabled = enabled;
@@ -699,13 +706,13 @@ async function toggleExtensionServerEnabled(type, serverId, enabled) {
                 if (checkbox) checkbox.checked = false;
                 return;
             }
-            await fetch(`/api/admin/extensions/${encodeURIComponent(parentExt.id)}/enable`, { method: 'POST' });
+            await window.mcpAdeAuth.fetch(`/api/admin/extensions/${encodeURIComponent(parentExt.id)}/enable`, { method: 'POST' });
         }
     }
 
     const action = enabled ? 'enable' : 'disable';
     try {
-        const response = await fetch(`/api/admin/extensions/${type}/servers/${serverId}/${action}`, { method: 'POST' });
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/extensions/${type}/servers/${serverId}/${action}`, { method: 'POST' });
         if (response.ok) {
             showToast('Settings saved');
         }
@@ -1041,7 +1048,7 @@ async function resolvePreviewCommands(json) {
     if (Object.keys(templates).length === 0) return;
 
     try {
-        const response = await fetch('/api/admin/extensions/resolve-variables', {
+        const response = await window.mcpAdeAuth.fetch('/api/admin/extensions/resolve-variables', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(templates)
@@ -1102,7 +1109,7 @@ async function loadExtensionTools() {
             <div class="d-flex align-center gap-sm mb-md p-sm rounded-sm" style="background: var(--bg-panel); border: 1px solid var(--border-subtle);">
                 <span class="font-sm font-medium">${toolsCount} tool${toolsCount !== 1 ? 's' : ''}</span>
                 <label class="toggle-switch" onclick="event.stopPropagation()">
-                    <input type="checkbox" ${ext.toolsEnabled !== false ? 'checked' : ''} data-action="toggleExtensionToolsEnabled" data-extension-id="${ext.id}">
+                    <input type="checkbox" ${ext.toolsEnabled !== false ? 'checked' : ''} data-action="toggleExtensionToolsEnabled" data-extension-id="${escapeHtml(ext.id)}">
                     <span class="toggle-slider"></span>
                 </label>
             </div>`;

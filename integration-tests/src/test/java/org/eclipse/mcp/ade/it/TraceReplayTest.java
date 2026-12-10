@@ -20,7 +20,6 @@ import org.eclipse.mcp.ade.it.trace.McpTraceData;
 import org.eclipse.mcp.ade.it.trace.ReplayLspServerFactory;
 import org.eclipse.mcp.ade.it.trace.TraceParser;
 import org.eclipse.mcp.ade.lsp.server.LspServerConfig;
-import io.quarkiverse.mcp.server.test.McpAssured;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.awaitility.Awaitility;
@@ -201,7 +200,7 @@ class TraceReplayTest {
 
             // 6. Call MCP tool and verify the response matches the expected trace
             String finalExpectedText = expectedText;
-            try (var client = McpAssured.newConnectedSseClient()) {
+            try (var client = McpTestClients.newConnectedSseClient()) {
                 client.when()
                         .toolsCall(mcpData.toolName(), arguments, response -> {
                             assertEquals(mcpData.expectedIsError(), response.isError(),

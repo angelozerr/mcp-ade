@@ -34,6 +34,7 @@ public class ApplyWorkspaceEditTools {
     @Tool(name = "apply_workspace_edit",
           description = "Apply text edits to a file on disk.")
     public String applyWorkspaceEdit(
+            @ToolArg(description = ToolArgDescriptions.CWD) String cwd,
             @ToolArg(description = ToolArgDescriptions.URI) String fileUri,
             @ToolArg(description = "Start line numbers of each edit (0-based)") List<Integer> startLines,
             @ToolArg(description = "Start character positions of each edit (0-based)") List<Integer> startCharacters,
@@ -65,7 +66,7 @@ public class ApplyWorkspaceEditTools {
             edits.add(edit);
         }
 
-        int count = TextEditApplier.applyTextEdits(fileUri, edits);
+        int count = TextEditApplier.applyTextEdits(cwd, fileUri, edits);
 
         return String.format("Applied %d edit(s) to %s", count, fileUri);
     }

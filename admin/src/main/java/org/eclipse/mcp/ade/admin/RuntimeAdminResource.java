@@ -177,6 +177,8 @@ public class RuntimeAdminResource {
                     .build();
         }
 
+        LOG.infof("Installing runtime '%s' (force=%s)", runtimeId, force);
+
         String taskId = "install-" + runtimeId;
         String title = "Installing " + (runtime.getName() != null ? runtime.getName() : runtimeId);
         TraceProgressMonitor progressMonitor = new TraceProgressMonitor(
@@ -191,10 +193,18 @@ public class RuntimeAdminResource {
 
     /**
      * Cancel a progress task (e.g., a runtime installation).
+     * Destructive (M-08): requires an explicit confirm=true query parameter.
      */
     @POST
     @Path("/progress/{taskId}/cancel")
-    public Response cancelTask(@PathParam("taskId") String taskId) {
+    public Response cancelTask(@PathParam("taskId") String taskId,
+                                @QueryParam("confirm") @DefaultValue("false") boolean confirm) {
+        if (!confirm) {
+            return Response.status(400)
+                    .entity(new ErrorResponse("Cancelling a task is destructive; pass ?confirm=true to proceed"))
+                    .build();
+        }
+
         String runtimeId = taskId.replaceFirst("^install-", "");
         RuntimeConfig runtime = runtimeRegistry.get(runtimeId);
         if (runtime == null) {
@@ -242,6 +252,7 @@ public class RuntimeAdminResource {
         }
         String value = body.get("sourceMode");
         RuntimeSource pref = RuntimeSource.fromValue(value);
+        LOG.infof("Changing source mode for runtime '%s' to '%s'", runtimeId, pref.name());
         runtimeRegistry.setSourceMode(runtimeId, pref);
         return Response.accepted().entity(new StatusResponse(pref.name())).build();
     }

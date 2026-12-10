@@ -930,9 +930,21 @@ public class Workspace {
         }
     }
 
+    /**
+     * Maximum accepted length for a file-watcher glob pattern (from
+     * {@code registerCapability} or {@code server.json} {@code fileWatchers}) before
+     * it is compiled. Same guard as applied to MCP-tool-supplied path patterns:
+     * rejects pathological patterns up front instead of paying a possibly expensive
+     * compile (and skipping just that one watcher registration rather than breaking
+     * file-event processing for the whole server).
+     */
+    private static final int MAX_WATCHER_PATTERN_LENGTH = 256;
+
     private List<FileEvent> filterByPatterns(List<FileEvent> events, LspServer server) {
         List<PathMatcher> matchers = new ArrayList<>();
-        List<String> patternStrings = new ArrayList<>();
+        // Dedupe identical glob patterns (dynamic + static registrations can overlap)
+        // so we don't compile/match the same pattern more than once per event.
+        Set<String> seenPatterns = new LinkedHashSet<>();
 
         // Dynamic patterns from registerCapability
         LspClientFeatures features = server.getClientFeatures();
@@ -944,27 +956,14 @@ public class Workspace {
                     pattern = rel.getPattern();
                 }
             }
-            if (pattern == null) {
-                continue;
-            }
-            try {
-                matchers.add(FileSystems.getDefault().getPathMatcher("glob:" + pattern));
-                patternStrings.add(pattern);
-            } catch (Exception e) {
-                LOG.warnf("Invalid dynamic file watcher pattern for %s: %s", server.getId(), pattern);
-            }
+            addWatcherPattern(server, matchers, seenPatterns, pattern, "dynamic");
         }
 
         // Static patterns from server.json fileWatchers
         LspServerConfig config = server.getConfig();
         if (config.getFileWatchers() != null) {
             for (LspServerConfig.FileWatcherPattern p : config.getFileWatchers()) {
-                try {
-                    matchers.add(FileSystems.getDefault().getPathMatcher("glob:" + p.getGlobPattern()));
-                    patternStrings.add(p.getGlobPattern());
-                } catch (Exception e) {
-                    LOG.warnf("Invalid static file watcher pattern for %s: %s", server.getId(), p.getGlobPattern());
-                }
+                addWatcherPattern(server, matchers, seenPatterns, p.getGlobPattern(), "static");
             }
         }
 
@@ -983,6 +982,34 @@ public class Workspace {
                 })
                 .toList();
         return result;
+    }
+
+    /**
+     * Validate, compile and register a single file-watcher glob pattern, skipping
+     * (and logging) it if it is {@code null}, too long, a duplicate of an already
+     * registered pattern, or syntactically invalid. One bad watcher registration
+     * never prevents the other patterns from being compiled and used.
+     */
+    private void addWatcherPattern(LspServer server, List<PathMatcher> matchers, Set<String> seenPatterns,
+                                    String pattern, String origin) {
+        if (pattern == null) {
+            return;
+        }
+        if (!seenPatterns.add(pattern)) {
+            // Already registered (identical pattern from another source) - skip silently.
+            return;
+        }
+        if (pattern.length() > MAX_WATCHER_PATTERN_LENGTH) {
+            LOG.warnf("Ignoring %s file watcher pattern for %s: pattern too long (%d chars, max %d)",
+                    origin, server.getId(), pattern.length(), MAX_WATCHER_PATTERN_LENGTH);
+            return;
+        }
+        try {
+            matchers.add(FileSystems.getDefault().getPathMatcher("glob:" + pattern));
+        } catch (IllegalArgumentException e) {
+            // Covers both PatternSyntaxException (a subclass) and other invalid-glob cases.
+            LOG.warnf("Invalid %s file watcher pattern for %s: %s (%s)", origin, server.getId(), pattern, e.getMessage());
+        }
     }
 
     /**

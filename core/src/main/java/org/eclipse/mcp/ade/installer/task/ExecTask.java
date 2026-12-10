@@ -166,7 +166,11 @@ public class ExecTask extends InstallerTask {
             String command = OSUtils.getStringFromOs(json, "command");
             Integer timeout = json.has("timeout") ? json.get("timeout").getAsInt() : null;
             String workingDir = json.has("workingDir") ? json.get("workingDir").getAsString() : null;
-            boolean shell = !json.has("shell") || json.get("shell").getAsBoolean();
+            // Defaults to false (finding C-03): running through a shell turns the command
+            // string into an interpreter script (globbing, piping, substitution, chaining),
+            // which is far more dangerous than exec'ing a fixed argv. Installer authors must
+            // opt in explicitly with "shell": true when they actually need shell features.
+            boolean shell = json.has("shell") && json.get("shell").getAsBoolean();
             return new ExecTask(name, onSuccess, command, timeout, workingDir, shell);
         }
     }

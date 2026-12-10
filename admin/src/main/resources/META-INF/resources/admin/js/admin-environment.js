@@ -8,6 +8,7 @@
 
 import { registerActions } from './event-delegation.js';
 import { isOnRuntimesTab } from './shared-state.js';
+import { escapeHtml as esc } from './trace-renderer.js';
 
 let environmentData = null;
 let terminalEnabled = null;
@@ -28,8 +29,8 @@ async function ensureEnvironmentData() {
 
     try {
         const [envRes, termRes] = await Promise.all([
-            environmentData ? Promise.resolve(null) : fetch('/api/admin/environment'),
-            terminalEnabled === null ? fetch('/api/admin/environment/terminal-enabled') : Promise.resolve(null)
+            environmentData ? Promise.resolve(null) : window.mcpAdeAuth.fetch('/api/admin/environment'),
+            terminalEnabled === null ? window.mcpAdeAuth.fetch('/api/admin/environment/terminal-enabled') : Promise.resolve(null)
         ]);
 
         if (envRes) environmentData = await envRes.json();
@@ -68,7 +69,7 @@ export function resetEnvironmentView() {
 
 export function onEnvironmentChanged() {
     const oldData = environmentData;
-    fetch('/api/admin/environment')
+    window.mcpAdeAuth.fetch('/api/admin/environment')
         .then(r => r.json())
         .then(data => {
             environmentData = data;
@@ -383,7 +384,7 @@ async function execTerminalCommand() {
     input.value = '';
 
     try {
-        const res = await fetch('/api/admin/environment/exec', {
+        const res = await window.mcpAdeAuth.fetch('/api/admin/environment/exec', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ command })
@@ -417,11 +418,6 @@ function renderSourceBadge(entry) {
 function renderStatus(exists, isRuntime) {
     if (exists) return '<span class="text-success">OK</span>';
     return isRuntime ? '<span class="text-error">Missing</span>' : '<span class="text-warning">Missing</span>';
-}
-
-function esc(str) {
-    if (!str) return '';
-    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 registerActions('click', {

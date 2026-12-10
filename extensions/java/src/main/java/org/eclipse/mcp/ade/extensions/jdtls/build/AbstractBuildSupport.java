@@ -13,6 +13,8 @@
  *******************************************************************************/
 package org.eclipse.mcp.ade.extensions.jdtls.build;
 
+import org.jboss.logging.Logger;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -26,6 +28,8 @@ import java.util.List;
  * detection, and process creation with debug-environment cleanup.</p>
  */
 public abstract class AbstractBuildSupport implements BuildSupport {
+
+    private static final Logger LOG = Logger.getLogger(AbstractBuildSupport.class);
 
     protected abstract String unixWrapperName();
 
@@ -68,11 +72,29 @@ public abstract class AbstractBuildSupport implements BuildSupport {
 
     protected ProcessBuilder createProcess(Path executable, Path workingDir, String... args) {
         List<String> command = buildCommand(executable, args);
+        if (isRepoLocalWrapper(executable)) {
+            // The wrapper script lives inside the (possibly untrusted) project being
+            // opened/built and will now be executed as a child process. Log this
+            // clearly so it shows up in the audit trail/trace UI (H-07).
+            LOG.warnf("Executing project-local build tool wrapper (untrusted repository content): %s %s (cwd: %s)",
+                    executable, String.join(" ", args), workingDir);
+        } else {
+            LOG.infof("Executing build tool: %s %s (cwd: %s)", executable, String.join(" ", args), workingDir);
+        }
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.directory(workingDir.toFile());
         pb.redirectErrorStream(true);
         BuildSupport.cleanDebugEnvironment(pb, buildToolOptsVar());
         return pb;
+    }
+
+    /**
+     * Whether {@code executable} is the repository's own wrapper script
+     * (e.g. {@code mvnw}/{@code gradlew}) rather than a system-installed build tool.
+     */
+    private boolean isRepoLocalWrapper(Path executable) {
+        String fileName = executable.getFileName() != null ? executable.getFileName().toString() : "";
+        return fileName.equals(unixWrapperName()) || fileName.equals(windowsWrapperName());
     }
 
     protected static int waitForProcess(Process process) throws BuildSupportException {

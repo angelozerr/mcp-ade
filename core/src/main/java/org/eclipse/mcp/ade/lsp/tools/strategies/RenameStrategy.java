@@ -102,7 +102,7 @@ public class RenameStrategy implements LspRequestExecutor.LspRequestStrategy<Ren
             int totalFiles = 0;
             int totalEdits = 0;
             for (WorkspaceEdit edit : results) {
-                Map<String, Integer> summary = TextEditApplier.applyWorkspaceEdit(edit);
+                Map<String, Integer> summary = TextEditApplier.applyWorkspaceEdit(params.getCwd(), edit);
                 totalFiles += summary.size();
                 totalEdits += summary.values().stream().mapToInt(Integer::intValue).sum();
             }

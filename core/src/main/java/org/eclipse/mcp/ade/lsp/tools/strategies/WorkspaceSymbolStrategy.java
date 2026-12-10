@@ -21,6 +21,7 @@ import org.eclipse.mcp.ade.lsp.tools.LspRequestExecutor;
 import org.eclipse.mcp.ade.lsp.tools.params.WorkspaceSymbolRequestParams;
 import org.eclipse.mcp.ade.operation.OperationContext;
 import org.eclipse.mcp.ade.progress.ProgressMonitor;
+import org.eclipse.mcp.ade.tools.ToolException;
 import org.eclipse.lsp4j.*;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.jboss.logging.Logger;
@@ -40,6 +41,15 @@ import java.util.stream.Stream;
 public class WorkspaceSymbolStrategy implements LspRequestExecutor.LspRequestStrategy<WorkspaceSymbolRequestParams, WorkspaceSymbolParams, Either<List<? extends SymbolInformation>, List<? extends WorkspaceSymbol>>> {
 
     private static final Logger LOG = Logger.getLogger(WorkspaceSymbolStrategy.class);
+
+    /**
+     * Maximum accepted length for an MCP-tool-supplied {@code pathPattern} glob
+     * before it is compiled. Guards against pathological inputs (e.g. deeply nested
+     * {@code {}}/{@code []} constructs) that would be expensive or memory-heavy to
+     * compile, and gives a clear tool error instead of an opaque failure for
+     * obviously-invalid input.
+     */
+    private static final int MAX_PATH_PATTERN_LENGTH = 256;
 
     private final LanguageRegistry languageRegistry;
 
@@ -185,7 +195,17 @@ public class WorkspaceSymbolStrategy implements LspRequestExecutor.LspRequestStr
 
         // Filter by path pattern (glob)
         if (pathPattern != null && !pathPattern.isBlank()) {
-            PathMatcher matcher = FileSystems.getDefault().getPathMatcher("glob:" + pathPattern);
+            if (pathPattern.length() > MAX_PATH_PATTERN_LENGTH) {
+                throw new ToolException("pathPattern is too long (" + pathPattern.length()
+                        + " chars, max " + MAX_PATH_PATTERN_LENGTH + ")");
+            }
+            PathMatcher matcher;
+            try {
+                matcher = FileSystems.getDefault().getPathMatcher("glob:" + pathPattern);
+            } catch (IllegalArgumentException e) {
+                // Covers both PatternSyntaxException (a subclass) and other invalid-glob cases.
+                throw new ToolException("Invalid pathPattern '" + pathPattern + "': " + e.getMessage(), e);
+            }
             stream = stream.filter(sym -> {
                 if (sym.getLocation() == null || sym.getLocation().getUri() == null) {
                     return false;

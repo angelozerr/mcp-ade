@@ -21,6 +21,7 @@ import org.eclipse.mcp.ade.progress.AbstractProgressMonitor;
 import org.eclipse.mcp.ade.progress.MultiProgressMonitor;
 import org.eclipse.mcp.ade.progress.NoOpProgressMonitor;
 import org.eclipse.mcp.ade.progress.ProgressMonitor;
+import org.eclipse.mcp.ade.security.PathPolicy;
 import org.eclipse.mcp.ade.utils.OSUtils;
 import org.jboss.logging.Logger;
 
@@ -112,7 +113,10 @@ public class DownloadTask extends InstallerTask {
 
                     String targetFileName = outputInfo != null && outputInfo.outputFileName() != null
                             ? context.resolveVariables(outputInfo.outputFileName()) : fileName;
-                    Path targetFile = outputPath.resolve(targetFileName);
+                    if (Paths.get(targetFileName).isAbsolute()) {
+                        throw new IllegalStateException("output.file.name must be a relative path: " + targetFileName);
+                    }
+                    Path targetFile = PathPolicy.requireContained(outputPath, outputPath.resolve(targetFileName));
                     Files.createDirectories(targetFile.getParent());
                     Files.copy(downloadedFile, targetFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                     context.traceInfo("File copied to: " + targetFile);

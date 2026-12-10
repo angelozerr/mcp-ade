@@ -50,12 +50,12 @@ export function formatContributionsSection(serverOrData, allServers = null) {
         for (const targetServerId of contributesToKeys) {
             const contributionData = contributesToMap[targetServerId];
             html += `<div class="contribution-target mb-lg">`;
-            html += `<div class="text-label-alt mb-xs font-bold">${getServerName(targetServerId)}</div>`;
+            html += `<div class="text-label-alt mb-xs font-bold">${escapeHtml(getServerName(targetServerId))}</div>`;
 
             for (const [type, items] of Object.entries(contributionData)) {
                 if (items && items.length > 0) {
                     html += `<div class="mb-sm ml-lg">`;
-                    html += `<span class="text-secondary">${type}:</span>`;
+                    html += `<span class="text-secondary">${escapeHtml(type)}:</span>`;
                     html += `<ul class="text-secondary p-0 font-base mt-xs mb-0 ml-xl">`;
                     items.forEach(item => {
                         const displayValue = typeof item === 'string' ? item : JSON.stringify(item);
@@ -96,7 +96,7 @@ export function formatContributionsSection(serverOrData, allServers = null) {
 
         for (const [type, contributions] of Object.entries(contributionsByType)) {
             html += `<div class="mb-lg">`;
-            html += `<div class="text-secondary mb-sm font-bold">${type} <span class="text-dimmed">(Total: ${contributions.length})</span></div>`;
+            html += `<div class="text-secondary mb-sm font-bold">${escapeHtml(type)} <span class="text-dimmed">(Total: ${contributions.length})</span></div>`;
             html += `<div class="ml-lg">`;
 
             contributions.forEach(contrib => {
@@ -107,7 +107,7 @@ export function formatContributionsSection(serverOrData, allServers = null) {
                 const valueStyle = isError ? 'word-break: break-all; font-weight: bold; cursor: help;' : 'word-break: break-all;';
                 const title = isError ? 'File not found or pattern did not match any files' : '';
                 html += `<div class="text-secondary font-base mb-xs">`;
-                html += `<span class="text-label-alt d-inline-block contribution-label">${getServerName(contrib.server)}</span>`;
+                html += `<span class="text-label-alt d-inline-block contribution-label">${escapeHtml(getServerName(contrib.server))}</span>`;
                 html += `<span class="text-label">•</span> `;
                 html += `<span class="${valueClass}" style="${valueStyle}" ${title ? `title="${title}"` : ''}>${escapeHtml(cleanValue)}</span>`;
                 html += `</div>`;

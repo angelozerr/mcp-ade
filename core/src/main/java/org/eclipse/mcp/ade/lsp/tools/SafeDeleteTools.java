@@ -117,7 +117,7 @@ public class SafeDeleteTools {
                         TextEdit edit = new TextEdit(symbolRange, "");
                         List<TextEdit> edits = List.of(edit);
                         if (doApply) {
-                            TextEditApplier.applyTextEdits(uri, edits);
+                            TextEditApplier.applyTextEdits(cwd, uri, edits);
                         }
                         return LspJsonFormatter.toJson(LspJsonFormatter.textEditsResult(edits, doApply));
                     });

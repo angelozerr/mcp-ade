@@ -24,6 +24,7 @@ import org.eclipse.mcp.ade.operation.OperationContext;
 import org.eclipse.mcp.ade.operation.OperationEntry;
 import org.eclipse.mcp.ade.operation.OperationStatus;
 import org.eclipse.mcp.ade.operation.OperationTracker;
+import org.eclipse.mcp.ade.security.PathPolicy;
 import org.eclipse.mcp.ade.trace.TraceMessage;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -98,12 +99,21 @@ public class TraceExportResource {
                     .build();
         }
 
-        String toolName = operation.getName();
-        String testName = request != null && request.testName != null ? request.testName : "basic";
-        String category = detectCategory(toolName);
-        String langId = request != null && request.languageId != null
-                ? request.languageId
-                : detectLanguageId(operation);
+        // Export directory/file names are derived from client-chosen, free-form
+        // text (tool name, test name, language id). Slugify rather than reject
+        // outright so a benign name with spaces/punctuation still works, while
+        // guaranteeing each segment only ever contains [A-Za-z0-9._-] before it
+        // is used to build a filesystem path or a Content-Disposition header.
+        String rawToolName = operation.getName();
+        String toolName = PathPolicy.slugify(rawToolName, 80);
+        String testName = PathPolicy.slugify(
+                request != null && request.testName != null ? request.testName : "basic", 80);
+        String category = PathPolicy.slugify(detectCategory(rawToolName), 80);
+        String langId = PathPolicy.slugify(
+                request != null && request.languageId != null
+                        ? request.languageId
+                        : detectLanguageId(operation),
+                80);
 
         String workspaceUri = operation.getWorkspaceUri();
         String workspacePath = workspaceUri != null ? uriToPath(workspaceUri) : null;
@@ -145,11 +155,35 @@ public class TraceExportResource {
     public Response setExportSettings(Map<String, String> settings) {
         String targetDir = settings.get("targetDir");
         if (targetDir != null && !targetDir.isBlank()) {
+            String rejectionReason = validateTargetDir(targetDir);
+            if (rejectionReason != null) {
+                return Response.status(400).entity(Map.of("error", rejectionReason)).build();
+            }
             configuration.set(SETTING_TARGET_DIR, targetDir);
         } else {
             configuration.set(SETTING_TARGET_DIR, null);
         }
         return Response.noContent().build();
+    }
+
+    /**
+     * Rejects a trace export target directory that is empty or an overly broad
+     * filesystem root (e.g. {@code /} or {@code C:\}), since every subsequent
+     * export writes files under {@code targetDir} without further confirmation.
+     *
+     * @return a rejection message, or {@code null} if {@code targetDir} is acceptable.
+     */
+    private String validateTargetDir(String targetDir) {
+        java.nio.file.Path path;
+        try {
+            path = java.nio.file.Path.of(targetDir).toAbsolutePath().normalize();
+        } catch (Exception e) {
+            return "Invalid targetDir: " + e.getMessage();
+        }
+        if (path.getParent() == null) {
+            return "targetDir must not be a filesystem root: " + path;
+        }
+        return null;
     }
 
     // ========== MCP Trace ==========
@@ -386,7 +420,18 @@ public class TraceExportResource {
     private Response writeToDirectory(String targetDir, String category, String toolName,
                                       String langId, String testName, String mcpTrace,
                                       Map<String, String> lspTraces, List<String> warnings) {
-        java.nio.file.Path dir = java.nio.file.Path.of(targetDir, category, toolName, langId, testName);
+        java.nio.file.Path root = java.nio.file.Path.of(targetDir);
+        java.nio.file.Path dir;
+        try {
+            // category/toolName/langId/testName are already slugified to
+            // [A-Za-z0-9._-], but assert containment too as defense in depth
+            // against a future caller that forgets to slugify.
+            dir = PathPolicy.requireContained(root, root.resolve(category).resolve(toolName).resolve(langId).resolve(testName));
+        } catch (SecurityException e) {
+            return Response.status(400)
+                    .entity(Map.of("error", e.getMessage()))
+                    .build();
+        }
         try {
             Files.createDirectories(dir);
             Files.writeString(dir.resolve("mcp.trace"), mcpTrace);

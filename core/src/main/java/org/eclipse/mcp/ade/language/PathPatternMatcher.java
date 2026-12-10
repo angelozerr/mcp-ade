@@ -20,13 +20,38 @@ import java.nio.file.PathMatcher;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Path pattern matcher.
  */
 public class PathPatternMatcher {
+
+    /**
+     * Maximum number of double-star wildcard segments (occurrences of {@code ** /} or
+     * {@code / **}, without the inner space) considered for combinatorial expansion.
+     * Each segment doubles the number of expanded variants (2^N), so without a cap a
+     * pattern with ~20+ such segments could produce hundreds of millions to billions
+     * of expanded strings (and as many compiled {@link PathMatcher} instances), an
+     * OOM/CPU bomb reachable from attacker-controlled patterns such as an extension's
+     * {@code documentSelector} or file-watcher configuration. Real-world patterns
+     * essentially never need more than a couple of double-star segments, so this
+     * limit is set generously at 8 (2^8 = 256 combinations in the worst case).
+     * Occurrences beyond this limit are left untouched in the tail of the pattern:
+     * they still behave as valid cross-directory glob wildcards when compiled, they
+     * are simply not combinatorially expanded with/without the surrounding separators.
+     */
+    static final int MAX_WILDCARD_SEGMENTS = 8;
+
+    /**
+     * Hard cap on the number of expanded pattern strings actually produced, as a
+     * second safety net independent of {@link #MAX_WILDCARD_SEGMENTS} (e.g. in case
+     * future changes loosen the segment cap).
+     */
+    static final int MAX_EXPANDED_PATTERNS = 256;
 
     private final String pattern;
     private final Path basePath;
@@ -128,9 +153,16 @@ public class PathPatternMatcher {
     public static List<String> expandPatterns(String pattern) {
         Parts parts = getParts(pattern);
         if (parts != null) {
-            List<String> expanded = new ArrayList<>();
+            // Deduplicate expansions (cheap: same cost as a List, and some combinations
+            // can legitimately collapse to the same string).
+            Set<String> expanded = new LinkedHashSet<>();
             List<int[]> combinations = generateCombinations(parts.cols().size());
             for (int[] combination : combinations) {
+                // Second safety net: bail out if we somehow still produce too many
+                // expansions (segment count is already capped in getParts()).
+                if (expanded.size() >= MAX_EXPANDED_PATTERNS) {
+                    break;
+                }
                 List<String> expand = new ArrayList<>(parts.parts());
                 for (int i = 0; i < combination.length; i++) {
                     if (combination[i] == 0) {
@@ -140,7 +172,7 @@ public class PathPatternMatcher {
                 }
                 expanded.add(String.join("", expand));
             }
-            return expanded;
+            return new ArrayList<>(expanded);
         }
         return Collections.singletonList(pattern);
     }
@@ -151,7 +183,11 @@ public class PathPatternMatcher {
         if (index != -1) {
             List<Integer> cols = new ArrayList<>();
             List<String> parts = new ArrayList<>();
-            while (index != -1) {
+            // Only the first MAX_WILDCARD_SEGMENTS occurrences of **/ or /** are
+            // considered for expansion; remaining occurrences (if any) are left as
+            // literal text in the trailing part and keep matching as plain glob
+            // wildcards, just without being combinatorially expanded.
+            while (index != -1 && cols.size() < MAX_WILDCARD_SEGMENTS) {
                 String s = pattern.substring(from, index);
                 if (!s.isEmpty()) {
                     parts.add(s);

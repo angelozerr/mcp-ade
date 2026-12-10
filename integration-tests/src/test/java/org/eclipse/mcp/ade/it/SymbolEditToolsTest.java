@@ -16,7 +16,6 @@ package org.eclipse.mcp.ade.it;
 import org.eclipse.mcp.ade.extension.ExtensionRegistry;
 import org.eclipse.mcp.ade.lsp.server.LspServerConfig;
 import org.eclipse.mcp.ade.utils.UriUtils;
-import io.quarkiverse.mcp.server.test.McpAssured;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.awaitility.Awaitility;
@@ -83,7 +82,7 @@ class SymbolEditToolsTest {
 
     @Test
     void insertBeforeSymbol_preview() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("insert_before_symbol", Map.of(
                             "cwd", cwd,
@@ -107,7 +106,7 @@ class SymbolEditToolsTest {
 
     @Test
     void insertBeforeSymbol_apply() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("insert_before_symbol", Map.of(
                             "cwd", cwd,
@@ -133,7 +132,7 @@ class SymbolEditToolsTest {
 
     @Test
     void insertAfterSymbol_preview() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("insert_after_symbol", Map.of(
                             "cwd", cwd,
@@ -156,7 +155,7 @@ class SymbolEditToolsTest {
 
     @Test
     void insertAfterSymbol_apply() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("insert_after_symbol", Map.of(
                             "cwd", cwd,
@@ -182,7 +181,7 @@ class SymbolEditToolsTest {
 
     @Test
     void replaceSymbolBody_preview() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("replace_symbol_body", Map.of(
                             "cwd", cwd,
@@ -205,7 +204,7 @@ class SymbolEditToolsTest {
 
     @Test
     void replaceSymbolBody_apply() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("replace_symbol_body", Map.of(
                             "cwd", cwd,

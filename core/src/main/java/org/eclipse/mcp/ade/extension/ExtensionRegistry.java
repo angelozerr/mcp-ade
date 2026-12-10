@@ -24,6 +24,7 @@ import org.eclipse.mcp.ade.installer.InstallerListener;
 import org.eclipse.mcp.ade.installer.InstallResult;
 import org.eclipse.mcp.ade.lsp.server.LspServerConfig;
 import org.eclipse.mcp.ade.runtime.RuntimeDescriptorLoader;
+import org.eclipse.mcp.ade.security.PathPolicy;
 import org.eclipse.mcp.ade.server.ServerConfigBase;
 import org.eclipse.mcp.ade.server.ServerDescriptorRegistry;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -287,8 +288,12 @@ public class ExtensionRegistry {
         try (Stream<Path> entries = Files.list(source)) {
             entries.forEach(entry -> {
                 try {
+                    if (Files.isSymbolicLink(entry)) {
+                        LOG.warnf("Skipping symlinked entry while deploying extension: %s", entry);
+                        return;
+                    }
                     Path dest = target.resolve(entry.getFileName().toString());
-                    if (Files.isDirectory(entry)) {
+                    if (Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) {
                         copyDirectoryRecursively(entry, dest);
                     } else {
                         Files.copy(entry, dest, StandardCopyOption.REPLACE_EXISTING);
@@ -413,11 +418,12 @@ public class ExtensionRegistry {
      * Add an extension from a source path (folder, ZIP, or JAR).
      */
     public Extension addExtension(String extensionId, Path source, Application application) throws IOException {
+        PathPolicy.requireSafeIdentifier(extensionId, "extensionId");
         if (extensions.containsKey(extensionId)) {
             throw new IllegalStateException("Extension '" + extensionId + "' is already deployed");
         }
 
-        Path targetDir = pathManager.getExtensionDir(extensionId);
+        Path targetDir = PathPolicy.requireContained(pathManager.getExtensionsDir(), pathManager.getExtensionDir(extensionId));
         ExtensionExtractor.extract(source, targetDir);
 
         // Validate no duplicate serverIds before registering
@@ -458,10 +464,12 @@ public class ExtensionRegistry {
             throw new IOException("server.json must contain an \"id\" field");
         }
         String serverId = json.get("id").getAsString();
+        PathPolicy.requireSafeIdentifier(serverId, "id");
 
         if (extensionId == null || extensionId.isBlank()) {
             extensionId = serverId;
         }
+        PathPolicy.requireSafeIdentifier(extensionId, "extensionId");
 
         checkServerIdUnique(serverId, extensionId);
 
@@ -470,7 +478,8 @@ public class ExtensionRegistry {
             throw new IOException("Unknown server type: " + serverType);
         }
 
-        Path targetDir = pathManager.getExtensionServerHome(extensionId, serverType, serverId);
+        Path targetDir = PathPolicy.requireContained(pathManager.getExtensionsDir(),
+                pathManager.getExtensionServerHome(extensionId, serverType, serverId));
         Files.createDirectories(targetDir);
         Files.writeString(targetDir.resolve("server.json"), jsonContent, java.nio.charset.StandardCharsets.UTF_8);
 
@@ -508,14 +517,17 @@ public class ExtensionRegistry {
             ExtensionExtractor.extract(source, tempDir);
             // The serverId is the directory name in the source, or the temp dir itself for flat sources
             String serverId = detectServerId(tempDir);
+            PathPolicy.requireSafeIdentifier(serverId, "serverId");
 
             if (extensionId == null) {
                 extensionId = serverId;
             }
+            PathPolicy.requireSafeIdentifier(extensionId, "extensionId");
 
             checkServerIdUnique(serverId, extensionId);
 
-            Path targetDir = pathManager.getExtensionServerHome(extensionId, PathConfig.getLspDirName(), serverId);
+            Path targetDir = PathPolicy.requireContained(pathManager.getExtensionsDir(),
+                    pathManager.getExtensionServerHome(extensionId, PathConfig.getLspDirName(), serverId));
             Files.createDirectories(targetDir.getParent());
             ExtensionExtractor.extract(source, targetDir);
 
@@ -542,6 +554,8 @@ public class ExtensionRegistry {
      * Add an LSP server from a pre-loaded config into the given extension.
      */
     public void addLspServer(LspServerConfig config, String extensionId) {
+        PathPolicy.requireSafeIdentifier(config.getServerId(), "serverId");
+        PathPolicy.requireSafeIdentifier(extensionId, "extensionId");
         checkServerIdUnique(config.getServerId(), extensionId);
         Extension extension = getOrCreateExtension(extensionId, ServerConfigSource.USER, config.getApplication());
         extension.addLspServerConfig(config);
@@ -563,14 +577,17 @@ public class ExtensionRegistry {
         try {
             ExtensionExtractor.extract(source, tempDir);
             String serverId = detectServerId(tempDir);
+            PathPolicy.requireSafeIdentifier(serverId, "serverId");
 
             if (extensionId == null) {
                 extensionId = serverId;
             }
+            PathPolicy.requireSafeIdentifier(extensionId, "extensionId");
 
             checkServerIdUnique(serverId, extensionId);
 
-            Path targetDir = pathManager.getExtensionServerHome(extensionId, PathConfig.getDapDirName(), serverId);
+            Path targetDir = PathPolicy.requireContained(pathManager.getExtensionsDir(),
+                    pathManager.getExtensionServerHome(extensionId, PathConfig.getDapDirName(), serverId));
             Files.createDirectories(targetDir.getParent());
             ExtensionExtractor.extract(source, targetDir);
 
@@ -597,6 +614,8 @@ public class ExtensionRegistry {
      * Add a DAP server from a pre-loaded config into the given extension.
      */
     public void addDapServer(DapServerConfig config, String extensionId) {
+        PathPolicy.requireSafeIdentifier(config.getServerId(), "serverId");
+        PathPolicy.requireSafeIdentifier(extensionId, "extensionId");
         checkServerIdUnique(config.getServerId(), extensionId);
         Extension extension = getOrCreateExtension(extensionId, ServerConfigSource.USER, config.getApplication());
         extension.addDapServerConfig(config);
@@ -618,14 +637,17 @@ public class ExtensionRegistry {
         try {
             ExtensionExtractor.extract(source, tempDir);
             String serverId = detectServerId(tempDir);
+            PathPolicy.requireSafeIdentifier(serverId, "serverId");
 
             if (extensionId == null) {
                 extensionId = serverId;
             }
+            PathPolicy.requireSafeIdentifier(extensionId, "extensionId");
 
             checkServerIdUnique(serverId, extensionId);
 
-            Path targetDir = pathManager.getExtensionServerHome(extensionId, PathConfig.getBspDirName(), serverId);
+            Path targetDir = PathPolicy.requireContained(pathManager.getExtensionsDir(),
+                    pathManager.getExtensionServerHome(extensionId, PathConfig.getBspDirName(), serverId));
             Files.createDirectories(targetDir.getParent());
             ExtensionExtractor.extract(source, targetDir);
 
@@ -652,6 +674,8 @@ public class ExtensionRegistry {
      * Add a BSP server from a pre-loaded config into the given extension.
      */
     public void addBspServer(BspServerConfig config, String extensionId) {
+        PathPolicy.requireSafeIdentifier(config.getServerId(), "serverId");
+        PathPolicy.requireSafeIdentifier(extensionId, "extensionId");
         checkServerIdUnique(config.getServerId(), extensionId);
         Extension extension = getOrCreateExtension(extensionId, ServerConfigSource.USER, config.getApplication());
         extension.addBspServerConfig(config);
@@ -671,11 +695,12 @@ public class ExtensionRegistry {
         if (extension.getSource() == ServerConfigSource.BUNDLED) {
             throw new IllegalStateException("Cannot remove bundled extension '" + extensionId + "', use disable instead");
         }
+        PathPolicy.requireSafeIdentifier(extensionId, "extensionId");
 
         extensions.remove(extensionId);
         fireOnRemoved(extension);
 
-        Path extensionDir = pathManager.getExtensionDir(extensionId);
+        Path extensionDir = PathPolicy.requireContained(pathManager.getExtensionsDir(), pathManager.getExtensionDir(extensionId));
         deleteRecursively(extensionDir);
     }
 
@@ -691,15 +716,17 @@ public class ExtensionRegistry {
             throw new IllegalStateException("Cannot remove bundled server '" + serverId + "', use disable instead");
         }
 
+        PathPolicy.requireSafeIdentifier(serverId, "serverId");
         extension.removeLspServerConfig(serverId);
 
-        Path serverDir = pathManager.getExtensionServerHome(extension.getId(), PathConfig.getLspDirName(), serverId);
+        Path serverDir = PathPolicy.requireContained(pathManager.getExtensionsDir(),
+                pathManager.getExtensionServerHome(extension.getId(), PathConfig.getLspDirName(), serverId));
         deleteRecursively(serverDir);
 
         if (extension.isEmpty()) {
             extensions.remove(extension.getId());
             fireOnRemoved(extension);
-            deleteRecursively(pathManager.getExtensionDir(extension.getId()));
+            deleteRecursively(PathPolicy.requireContained(pathManager.getExtensionsDir(), pathManager.getExtensionDir(extension.getId())));
         }
     }
 
@@ -715,15 +742,17 @@ public class ExtensionRegistry {
             throw new IllegalStateException("Cannot remove bundled server '" + serverId + "', use disable instead");
         }
 
+        PathPolicy.requireSafeIdentifier(serverId, "serverId");
         extension.removeDapServerConfig(serverId);
 
-        Path serverDir = pathManager.getExtensionServerHome(extension.getId(), PathConfig.getDapDirName(), serverId);
+        Path serverDir = PathPolicy.requireContained(pathManager.getExtensionsDir(),
+                pathManager.getExtensionServerHome(extension.getId(), PathConfig.getDapDirName(), serverId));
         deleteRecursively(serverDir);
 
         if (extension.isEmpty()) {
             extensions.remove(extension.getId());
             fireOnRemoved(extension);
-            deleteRecursively(pathManager.getExtensionDir(extension.getId()));
+            deleteRecursively(PathPolicy.requireContained(pathManager.getExtensionsDir(), pathManager.getExtensionDir(extension.getId())));
         }
     }
 
@@ -739,15 +768,17 @@ public class ExtensionRegistry {
             throw new IllegalStateException("Cannot remove bundled server '" + serverId + "', use disable instead");
         }
 
+        PathPolicy.requireSafeIdentifier(serverId, "serverId");
         extension.removeBspServerConfig(serverId);
 
-        Path serverDir = pathManager.getExtensionServerHome(extension.getId(), PathConfig.getBspDirName(), serverId);
+        Path serverDir = PathPolicy.requireContained(pathManager.getExtensionsDir(),
+                pathManager.getExtensionServerHome(extension.getId(), PathConfig.getBspDirName(), serverId));
         deleteRecursively(serverDir);
 
         if (extension.isEmpty()) {
             extensions.remove(extension.getId());
             fireOnRemoved(extension);
-            deleteRecursively(pathManager.getExtensionDir(extension.getId()));
+            deleteRecursively(PathPolicy.requireContained(pathManager.getExtensionsDir(), pathManager.getExtensionDir(extension.getId())));
         }
     }
 

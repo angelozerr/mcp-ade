@@ -23,6 +23,8 @@ import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 /**
@@ -87,8 +89,10 @@ public class RootsTools {
 
             for (Root root : rootList) {
                 try {
-                    URI rootUri = URI.create(root.uri());
-                    LOG.infof("Initializing workspace: %s (%s)", root.name(), rootUri);
+                    URI rootUri = validateClientRootUri(root.uri());
+                    // Audit log: a new workspace root opened on the strength of a
+                    // client-supplied MCP root is a security-relevant event.
+                    LOG.infof("Opening workspace from MCP client root: name=%s uri=%s", root.name(), rootUri);
 
                     Workspace workspace = application.getOrCreateWorkspace(rootUri);
 
@@ -98,7 +102,7 @@ public class RootsTools {
                     successCount++;
 
                 } catch (Exception e) {
-                    LOG.errorf(e, "Failed to initialize workspace: %s", root.uri());
+                    LOG.warnf("Rejected MCP client root '%s': %s", root.uri(), e.getMessage());
                     result.append(String.format("✗ %s: %s\n",
                         root.name() != null ? root.name() : root.uri(),
                         e.getMessage()));
@@ -113,5 +117,48 @@ public class RootsTools {
             LOG.error("Failed to initialize roots", e);
             throw new ToolException("Failed to initialize roots: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * Validates an MCP client-supplied root before it is allowed to open a new
+     * workspace. Client {@code roots} are trusted as authorization for which
+     * directories get a language server pointed at them, so at minimum we
+     * require a well-formed {@code file://} URI to an existing, pre-existing
+     * directory and reject {@code ..} traversal in the raw, unresolved value.
+     * <p>
+     * This does not implement user-approval UX (no UI hook at this MCP-tool
+     * layer) — a client can still point at any directory the server process
+     * can read. Full approval should be added at the admin-console layer.
+     *
+     * @throws ToolException if the root is missing, malformed, not a
+     *                        {@code file://} URI, contains {@code ..}, or does
+     *                        not resolve to an existing directory.
+     */
+    private static URI validateClientRootUri(String rawUri) {
+        if (rawUri == null || rawUri.isBlank()) {
+            throw new ToolException("Root URI must not be empty");
+        }
+        if (rawUri.contains("..")) {
+            throw new ToolException("Root URI must not contain '..': " + rawUri);
+        }
+        URI uri;
+        try {
+            uri = URI.create(rawUri);
+        } catch (IllegalArgumentException e) {
+            throw new ToolException("Invalid root URI: " + rawUri, e);
+        }
+        if (uri.getScheme() == null || !uri.getScheme().equalsIgnoreCase("file")) {
+            throw new ToolException("Only file:// root URIs are supported: " + rawUri);
+        }
+        Path path;
+        try {
+            path = Path.of(uri).toAbsolutePath().normalize();
+        } catch (Exception e) {
+            throw new ToolException("Invalid file root URI: " + rawUri, e);
+        }
+        if (!Files.isDirectory(path)) {
+            throw new ToolException("Root path does not exist or is not a directory: " + path);
+        }
+        return uri;
     }
 }

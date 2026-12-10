@@ -22,6 +22,7 @@ import org.eclipse.mcp.ade.lsp.client.LspClientFeatures;
 import org.eclipse.mcp.ade.lsp.client.capabilities.TextDocumentServerCapabilityRegistry;
 import org.eclipse.mcp.ade.operation.OperationEntry;
 import org.eclipse.mcp.ade.progress.ProgressMonitor;
+import org.eclipse.mcp.ade.security.PathPolicy;
 import org.eclipse.mcp.ade.server.ServerBase;
 import org.eclipse.mcp.ade.server.ServerStatus;
 
@@ -649,7 +650,8 @@ public class LspServer extends ServerBase<LspServerConfig> {
             return;
         }
         try {
-            String content = Files.readString(Paths.get(URI.create(uri)));
+            Path filePath = requireContainedPath(uri);
+            String content = Files.readString(filePath);
             DidOpenTextDocumentParams openParams = new DidOpenTextDocumentParams();
             TextDocumentItem textDocument = new TextDocumentItem();
             textDocument.setUri(uri);
@@ -664,6 +666,18 @@ public class LspServer extends ServerBase<LspServerConfig> {
         }
     }
 
+    /**
+     * Resolves a client-supplied file URI to a filesystem path, asserting it
+     * falls within this server's workspace root. Prevents didOpen-driven reads
+     * from escaping the workspace via a crafted URI (CWE-22).
+     *
+     * @throws SecurityException if the URI is not a {@code file://} URI or
+     *                            escapes the workspace root.
+     */
+    private Path requireContainedPath(String uri) {
+        return PathPolicy.requireFileUriContained(URI.create(uri), List.of(getWorkspace().getRootPath()));
+    }
+
     private CompletableFuture<List<Diagnostic>> getDiagnosticsWithDidOpen(String uri, String languageId, boolean autoClose) {
         if (languageServer == null || languageClient == null) {
             return CompletableFuture.completedFuture(Collections.emptyList());
@@ -671,7 +685,8 @@ public class LspServer extends ServerBase<LspServerConfig> {
 
         String content;
         try {
-            content = Files.readString(Paths.get(URI.create(uri)));
+            Path filePath = requireContainedPath(uri);
+            content = Files.readString(filePath);
         } catch (Exception e) {
             LOG.warnf(e, "Failed to read file %s for didOpen", uri);
             return CompletableFuture.completedFuture(Collections.emptyList());

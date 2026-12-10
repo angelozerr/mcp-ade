@@ -102,7 +102,7 @@ public class FormattingStrategy implements LspRequestExecutor.LspRequestStrategy
                 .toList();
 
         if (params.isApply()) {
-            TextEditApplier.applyTextEdits(params.getFileUri(), allEdits);
+            TextEditApplier.applyTextEdits(params.getCwd(), params.getFileUri(), allEdits);
         }
 
         return LspJsonFormatter.toJson(LspJsonFormatter.textEditsResult(allEdits, params.isApply()));

@@ -17,7 +17,7 @@ import { formatErrorWithFolding } from './error-formatter.js';
 import { LanguageFilter } from './language-filter.js';
 import {
     renderTraceControls, updateTraceControls, renderTracesInContainer,
-    getCurrentSearchQuery, toggleAllTraces, clearHighlights, initTraceContainer
+    getCurrentSearchQuery, toggleAllTraces, clearHighlights, initTraceContainer, escapeHtml
 } from './trace-renderer.js';
 import { registerActions } from './event-delegation.js';
 import { showToast } from './toast.js';
@@ -43,7 +43,7 @@ export async function createNewTestSession(dapServerId) {
         }
 
         // Create the session
-        const response = await fetch('/api/admin/dap/sessions', {
+        const response = await window.mcpAdeAuth.fetch('/api/admin/dap/sessions', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -161,13 +161,13 @@ function showLaunchConfigForm(session, dapServerId) {
         <div class="p-lg d-flex flex-column overflow-hidden" style="height: 100%;">
             <div class="mb-lg">
                 <div class="d-flex align-center gap-sm mb-sm">
-                    <h3 class="text-primary mt-0 mb-0">${session.sessionName || 'New Debug Session'}</h3>
+                    <h3 class="text-primary mt-0 mb-0">${escapeHtml(session.sessionName) || 'New Debug Session'}</h3>
                     <span id="dap-session-status-${sessionId}" class="session-server-status status-badge status-badge-compact ${statusClass}">${statusText}</span>
                 </div>
-                <p class="text-secondary font-md mt-0 mb-0">Server: ${session.serverId || session.dapServerId || dapServerId}</p>
-                <p class="text-dimmed font-sm font-mono mt-0 mb-0">Session ID: ${sessionId}</p>
-                ${session.createdBy ? `<p class="text-dimmed font-sm mt-0 mb-0">Created by: <span class="session-created-by">${formatSessionActor(session.createdBy)}</span>${session.createdAt ? ` at ${formatTimestamp(session.createdAt)}` : ''}</p>` : ''}
-                ${session.launchedBy ? `<p class="text-dimmed font-sm mt-0 mb-0">Launched by: <span class="session-launched-by">${formatSessionActor(session.launchedBy)}</span>${session.launchedAt ? ` at ${formatTimestamp(session.launchedAt)}` : ''}</p>` : '<p class="text-dimmed font-sm mt-0 mb-0">Launched by: <span class="session-launched-by">-</span></p>'}
+                <p class="text-secondary font-md mt-0 mb-0">Server: ${escapeHtml(session.serverId || session.dapServerId || dapServerId)}</p>
+                <p class="text-dimmed font-sm font-mono mt-0 mb-0">Session ID: ${escapeHtml(sessionId)}</p>
+                ${session.createdBy ? `<p class="text-dimmed font-sm mt-0 mb-0">Created by: <span class="session-created-by">${escapeHtml(formatSessionActor(session.createdBy))}</span>${session.createdAt ? ` at ${escapeHtml(formatTimestamp(session.createdAt))}` : ''}</p>` : ''}
+                ${session.launchedBy ? `<p class="text-dimmed font-sm mt-0 mb-0">Launched by: <span class="session-launched-by">${escapeHtml(formatSessionActor(session.launchedBy))}</span>${session.launchedAt ? ` at ${escapeHtml(formatTimestamp(session.launchedAt))}` : ''}</p>` : '<p class="text-dimmed font-sm mt-0 mb-0">Launched by: <span class="session-launched-by">-</span></p>'}
             </div>
 
             <div class="mb-lg">
@@ -215,7 +215,7 @@ function showLaunchConfigForm(session, dapServerId) {
                     id="launch-config-editor-${sessionId}"
                     class="input-field w-100 p-md bg-card text-code rounded-sm font-mono font-base"
                     style="border: 1px solid var(--border-subtle); resize: vertical; height: 150px;"
-                >${JSON.stringify(defaultConfig, null, 2)}</textarea>
+                ></textarea>
             </div>
 
             <div class="flex-1 d-flex flex-column min-h-0">
@@ -244,6 +244,14 @@ function showLaunchConfigForm(session, dapServerId) {
     sessionDiv.style.height = '100%';
     sessionDiv.innerHTML = sessionHTML;
     consoleArea.appendChild(sessionDiv);
+
+    // Set the launch configuration as a plain value, never as HTML: a config
+    // value containing `</textarea><img src=x onerror=...>` must not be able
+    // to break out of the textarea when built via innerHTML above.
+    const launchConfigEditor = document.getElementById(`launch-config-editor-${sessionId}`);
+    if (launchConfigEditor) {
+        launchConfigEditor.value = JSON.stringify(defaultConfig, null, 2);
+    }
 
     // Load launch configuration templates for this DAP server
     if (dapServerId) {
@@ -357,7 +365,7 @@ async function launchDapSessionInternal(sessionId, debugMode) {
         }
 
         // Pass debugMode as query parameter (not in config)
-        const response = await fetch(`/api/admin/dap/sessions/${sessionId}/launch?debugMode=${debugMode}`, {
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/dap/sessions/${sessionId}/launch?debugMode=${debugMode}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(launchConfig)
@@ -406,7 +414,7 @@ export async function stopDapSession(sessionId) {
     disableSessionButtons(sessionId);
 
     try {
-        const response = await fetch(`/api/admin/dap/sessions/${sessionId}/stop`, {
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/dap/sessions/${sessionId}/stop`, {
             method: 'POST'
         });
 
@@ -436,7 +444,7 @@ export async function deleteDapSession(sessionId) {
     if (!confirmed) return;
 
     try {
-        const response = await fetch(`/api/admin/dap/sessions/${sessionId}`, {
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/dap/sessions/${sessionId}`, {
             method: 'DELETE'
         });
 
@@ -512,7 +520,7 @@ export async function selectDapSession(sessionId) {
     let session = state.dapSessions?.find(s => s.sessionId === sessionId);
     if (!session) {
         try {
-            const response = await fetch(`/api/admin/dap/sessions`);
+            const response = await window.mcpAdeAuth.fetch(`/api/admin/dap/sessions`);
             if (!response.ok) {
                 throw new Error('Failed to fetch DAP sessions');
             }
@@ -545,7 +553,7 @@ async function loadWorkspaceDapTraceLevel(serverId, workspaceUri) {
         return;
     }
     try {
-        const response = await fetch(`/api/admin/workspaces/${encodeURIComponent(workspaceUri)}/dap-servers/${encodeURIComponent(serverId)}/settings`);
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(workspaceUri)}/dap-servers/${encodeURIComponent(serverId)}/settings`);
         if (response.ok) {
             const settings = await response.json();
             const traceSetting = settings.find(s => s.key === 'trace');
@@ -806,7 +814,7 @@ async function refreshDapContributionsTab() {
 
     const contributionsPanel = document.getElementById('dap-contributions-content');
     try {
-        const response = await fetch(`/api/admin/dap/configs/${serverId}/contributions`);
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/dap/configs/${serverId}/contributions`);
         const data = await response.json();
 
         if (contributionsPanel) {
@@ -887,7 +895,7 @@ export function toggleAllDapTraces(sessionId) {
  */
 export async function clearDapConsole(sessionId) {
     try {
-        await fetch('/api/admin/traces/dap', { method: 'DELETE' });
+        await window.mcpAdeAuth.fetch('/api/admin/traces/dap', { method: 'DELETE' });
     } catch (e) {
         console.error('Failed to clear DAP traces on server:', e);
     }
@@ -921,7 +929,7 @@ export async function changeDapTraceLevel(sessionId, level) {
     const workspaceUri = session?.workspaceUri;
     if (serverId && workspaceUri) {
         try {
-            const response = await fetch(`/api/admin/workspaces/${encodeURIComponent(workspaceUri)}/traces/dap/${encodeURIComponent(serverId)}`, {
+            const response = await window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(workspaceUri)}/traces/dap/${encodeURIComponent(serverId)}`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ traceLevel: level })
@@ -951,7 +959,7 @@ export async function onDapSessionUpdate(message) {
         case 'CREATED':
             if (message.workspaceUri === state.selectedWorkspace) {
                 try {
-                    const response = await fetch(`/api/admin/dap/sessions`);
+                    const response = await window.mcpAdeAuth.fetch(`/api/admin/dap/sessions`);
                     if (response.ok) {
                         const sessions = await response.json();
                         const newSession = sessions.find(s => s.sessionId === message.sessionId);
@@ -1055,7 +1063,13 @@ function updateSessionDetailInDOM(sessionId, message) {
     if (createdByElement && message.createdBy) {
         const createdByText = formatSessionActor(message.createdBy);
         const createdAtText = message.createdAt ? ` at ${formatTimestamp(message.createdAt)}` : '';
-        createdByElement.parentElement.innerHTML = `Created by: <span class="session-created-by">${createdByText}</span>${createdAtText}`;
+        const parent = createdByElement.parentElement;
+        parent.textContent = 'Created by: ';
+        const span = document.createElement('span');
+        span.className = 'session-created-by';
+        span.textContent = createdByText;
+        parent.appendChild(span);
+        if (createdAtText) parent.appendChild(document.createTextNode(createdAtText));
     }
 
     // Update Launched by
@@ -1063,7 +1077,13 @@ function updateSessionDetailInDOM(sessionId, message) {
     if (launchedByElement && message.launchBy) {
         const launchedByText = formatSessionActor(message.launchBy);
         const launchedAtText = message.launchedAt ? ` at ${formatTimestamp(message.launchedAt)}` : '';
-        launchedByElement.parentElement.innerHTML = `Launched by: <span class="session-launched-by">${launchedByText}</span>${launchedAtText}`;
+        const parent = launchedByElement.parentElement;
+        parent.textContent = 'Launched by: ';
+        const span = document.createElement('span');
+        span.className = 'session-launched-by';
+        span.textContent = launchedByText;
+        parent.appendChild(span);
+        if (launchedAtText) parent.appendChild(document.createTextNode(launchedAtText));
     }
 }
 
@@ -1171,7 +1191,7 @@ function updateSessionStateInDOM(sessionId, newStatus, debugMode) {
  */
 async function addSessionToDOM(message) {
     try {
-        const response = await fetch('/api/admin/dap/sessions');
+        const response = await window.mcpAdeAuth.fetch('/api/admin/dap/sessions');
         if (!response.ok) return;
         const sessions = await response.json();
 
@@ -1369,7 +1389,7 @@ export function createSessionHTML(session) {
  */
 export async function loadLaunchConfigurationTemplates(sessionId, serverId) {
     try {
-        const response = await fetch(`/api/admin/dap/sessions/templates/${serverId}`);
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/dap/sessions/templates/${serverId}`);
         if (!response.ok) {
             console.warn(`No templates found for ${serverId}`);
             return;

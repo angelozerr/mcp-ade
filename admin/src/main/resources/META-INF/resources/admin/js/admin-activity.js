@@ -816,7 +816,7 @@ export function updateActivityToggleUI() {
 async function toggleActivity(el) {
     const newState = el.checked;
     try {
-        const resp = await fetch('/api/admin/activity/enabled', {
+        const resp = await window.mcpAdeAuth.fetch('/api/admin/activity/enabled', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ enabled: newState })
@@ -831,23 +831,6 @@ async function toggleActivity(el) {
     }
 }
 
-function gatherFormArgs(opId) {
-    const form = document.querySelector(`.activity-args-form[data-op-id="${opId}"]`);
-    if (!form) return null;
-    const args = {};
-    for (const input of form.querySelectorAll('.activity-arg-input')) {
-        const name = input.dataset.argName;
-        if (!name) continue;
-        const val = input.value;
-        try {
-            args[name] = JSON.parse(val);
-        } catch (e) {
-            args[name] = val;
-        }
-    }
-    return args;
-}
-
 async function replayOperation(el) {
     const opEl = el.closest('[data-op-id]');
     if (!opEl) return;
@@ -856,14 +839,16 @@ async function replayOperation(el) {
     if (!op || !op.arguments) return;
     if (activeReplays.has(opId)) return;
 
-    const formArgs = gatherFormArgs(opId) || op.arguments;
+    // The server replays exactly the recorded tool/arguments for this operationId
+    // (it no longer accepts a client-supplied toolName/arguments, see finding H-04);
+    // the arguments form above is for inspection only and has no effect on replay.
     pendingReplayToolName = op.name;
 
     try {
-        const resp = await fetch('/api/admin/activity/replay', {
+        const resp = await window.mcpAdeAuth.fetch('/api/admin/activity/replay', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ toolName: op.name, arguments: formArgs })
+            body: JSON.stringify({ operationId: opId })
         });
         if (resp.ok) {
             const data = await resp.json();
@@ -886,7 +871,7 @@ async function exportTestTraces(el) {
     if (!testName) return;
 
     try {
-        const resp = await fetch(`/api/admin/traces/export/${opId}`, {
+        const resp = await window.mcpAdeAuth.fetch(`/api/admin/traces/export/${opId}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ testName })
@@ -935,7 +920,7 @@ async function cancelReplay(el) {
     if (!originalOpId) return;
 
     try {
-        await fetch(`/api/admin/activity/replay/${replayOpId}`, { method: 'DELETE' });
+        await window.mcpAdeAuth.fetch(`/api/admin/activity/replay/${replayOpId}`, { method: 'DELETE' });
     } catch (e) {
         // ignore
     }

@@ -40,7 +40,7 @@ import { showToast } from './toast.js';
         async function toggleWorkspaceServerEnabled(serverType, serverId, enabled, configs, afterToggle) {
             const action = enabled ? 'enable' : 'disable';
             try {
-                const response = await fetch(`/api/admin/extensions/${serverType}/servers/${serverId}/${action}`, { method: 'POST' });
+                const response = await window.mcpAdeAuth.fetch(`/api/admin/extensions/${serverType}/servers/${serverId}/${action}`, { method: 'POST' });
                 if (response.ok) {
                     if (configs && configs[serverId]) {
                         configs[serverId].enabled = enabled;
@@ -159,13 +159,13 @@ import { showToast } from './toast.js';
                 const { badgeHtml: fwBadgeHtml, errorHtml: fwErrorHtml } = renderFileWatcherBadge(ws);
 
                 return `
-                <div class="workspace-item ${ws.rootUri === state.selectedWorkspace ? 'active' : ''} ${ws.closing ? 'closing' : ''}" data-action="selectWorkspace" data-uri="${ws.rootUri}">
+                <div class="workspace-item ${ws.rootUri === state.selectedWorkspace ? 'active' : ''} ${ws.closing ? 'closing' : ''}" data-action="selectWorkspace" data-uri="${escapeHtml(ws.rootUri)}">
                     <div class="d-flex justify-between align-center">
-                        <div class="workspace-uri flex-1" title="${ws.rootUri}">📂 ${folderName}</div><span class="fw-badge-slot">${fwBadgeHtml}</span>
-                        <button class="close-workspace-btn" data-action="openWorkspaceSettings" data-uri="${ws.rootUri}" data-stop-propagation title="Workspace settings" style="font-size:0.9rem">⚙</button>
-                        <button class="close-workspace-btn" data-action="buildWorkspaceFromList" data-uri="${ws.rootUri}" data-stop-propagation title="Build workspace" style="font-size:0.9rem">🔨</button>
-                        <button class="close-workspace-btn" data-action="refreshWorkspaceFromList" data-uri="${ws.rootUri}" data-stop-propagation title="Refresh workspace" style="font-size:1.1rem">↻</button>
-                        <button class="close-workspace-btn" data-action="closeWorkspace" data-uri="${ws.rootUri}" data-stop-propagation title="Close workspace and stop all servers">×</button>
+                        <div class="workspace-uri flex-1" title="${escapeHtml(ws.rootUri)}">📂 ${escapeHtml(folderName)}</div><span class="fw-badge-slot">${fwBadgeHtml}</span>
+                        <button class="close-workspace-btn" data-action="openWorkspaceSettings" data-uri="${escapeHtml(ws.rootUri)}" data-stop-propagation title="Workspace settings" style="font-size:0.9rem">⚙</button>
+                        <button class="close-workspace-btn" data-action="buildWorkspaceFromList" data-uri="${escapeHtml(ws.rootUri)}" data-stop-propagation title="Build workspace" style="font-size:0.9rem">🔨</button>
+                        <button class="close-workspace-btn" data-action="refreshWorkspaceFromList" data-uri="${escapeHtml(ws.rootUri)}" data-stop-propagation title="Refresh workspace" style="font-size:1.1rem">↻</button>
+                        <button class="close-workspace-btn" data-action="closeWorkspace" data-uri="${escapeHtml(ws.rootUri)}" data-stop-propagation title="Close workspace and stop all servers">×</button>
                     </div>
                     <span class="fw-error-slot">${fwErrorHtml}</span>
                     ${ws.mcpClients && ws.mcpClients.length > 0 ? `
@@ -183,9 +183,9 @@ import { showToast } from './toast.js';
                                 }
                                 const shortId = client.connectionId ? client.connectionId.substring(0, 8) + '...' : '';
                                 return `
-                                    <div class="workspace-section-item" title="Session: ${client.connectionId || 'N/A'}">
-                                        <div>📱 ${client.name}${timeStr ? ` <span class="client-time">@ ${timeStr}</span>` : ''}</div>
-                                        ${shortId ? `<div class="text-dimmed font-sm ml-xl mt-xs">Session: ${shortId}</div>` : ''}
+                                    <div class="workspace-section-item" title="Session: ${escapeHtml(client.connectionId || 'N/A')}">
+                                        <div>📱 ${escapeHtml(client.name)}${timeStr ? ` <span class="client-time">@ ${escapeHtml(timeStr)}</span>` : ''}</div>
+                                        ${shortId ? `<div class="text-dimmed font-sm ml-xl mt-xs">Session: ${escapeHtml(shortId)}</div>` : ''}
                                     </div>
                                 `;
                             }).join('')}
@@ -238,7 +238,7 @@ import { showToast } from './toast.js';
                         <li>Clear all cached data</li>
                     </ul>
                     <div class="callout-info mt-lg">
-                        <div><strong>Workspace:</strong> ${folderName}</div>
+                        <div><strong>Workspace:</strong> ${escapeHtml(folderName)}</div>
                         <div class="text-primary mt-sm font-md">💡 The workspace will automatically reappear when an MCP client accesses it again.</div>
                     </div>
                 `,
@@ -250,7 +250,7 @@ import { showToast } from './toast.js';
                     }
 
                     try {
-                        const response = await fetch(`/api/admin/workspaces/${encodeURIComponent(uri)}`, {
+                        const response = await window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(uri)}?confirm=true`, {
                             method: 'DELETE'
                         });
 
@@ -553,7 +553,7 @@ import { showToast } from './toast.js';
         async function loadLspServersForWorkspace(workspace) {
             try {
                 await ensureLspConfigs();
-                const response = await fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/lsp-servers`);
+                const response = await window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/lsp-servers`);
                 if (response.ok) {
                     const servers = await response.json();
                     workspace.lspServers = servers.map(s => mergeServerData(s));
@@ -567,7 +567,7 @@ import { showToast } from './toast.js';
         async function loadBspServersForWorkspace(workspace) {
             try {
                 await ensureBspConfigs();
-                const response = await fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/bsp-servers`);
+                const response = await window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/bsp-servers`);
                 if (response.ok) {
                     const servers = await response.json();
                     workspace.bspServers = servers.map(s => mergeBspServerData(s));
@@ -586,7 +586,7 @@ import { showToast } from './toast.js';
             }
 
             try {
-                const response = await fetch(`/api/admin/workspaces/${encodeURIComponent(state.selectedWorkspace)}/dap-sessions`);
+                const response = await window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(state.selectedWorkspace)}/dap-sessions`);
                 if (response.ok) {
                     dapSessions = await response.json();
                     state.dapSessions = dapSessions; // Sync with state for admin-dap.js
@@ -691,11 +691,11 @@ import { showToast } from './toast.js';
 
                     return `
                         <div class="server-item ${serverClass} ${extensionClass} ${disabledClass} ${state.selectedServer?.id === server.id ? 'active' : ''}"
-                             data-server-id="${server.id}"
+                             data-server-id="${escapeHtml(server.id)}"
                              data-action="selectServerItem"
-                             ${tooltipText ? `title="${tooltipText.replace(/"/g, '&quot;')}"` : ''}>
+                             ${tooltipText ? `title="${escapeHtml(tooltipText)}"` : ''}>
                             ${renderServerNameHeader(server, { icon: sourceIcon, iconTitle: sourceLabel, nameExtra: extensionBadge, toggleAction: 'toggleWorkspaceLspServerEnabled' })}
-                            <div class="server-id" ${contributedInfo.tooltip ? `title="${contributedInfo.tooltip}"` : ''}>${server.id}${contributedInfo.text}</div>
+                            <div class="server-id" ${contributedInfo.tooltip ? `title="${contributedInfo.tooltip}"` : ''}>${escapeHtml(server.id)}${contributedInfo.text}</div>
                             <div class="server-status-badge-container">
                                 ${renderStatusBadge(server)}
                                 ${server.statusMessage ? `<span class="server-status-message text-secondary font-md ml-sm">${escapeHtml(server.statusMessage)}</span>` : ''}
@@ -740,15 +740,15 @@ import { showToast } from './toast.js';
 
                     // Actions for debugger (like LSP servers)
                     let actions = `
-                        <button class="server-action-btn" data-action="createNewTestSession" data-server-id="${server.id}" data-stop-propagation title="New Test Launch">+</button>
+                        <button class="server-action-btn" data-action="createNewTestSession" data-server-id="${escapeHtml(server.id)}" data-stop-propagation title="New Test Launch">+</button>
                     `;
 
                     const disabledClass = !server.enabled ? 'server-disabled' : '';
 
                     return `
-                        <div class="server-item ${disabledClass} ${state.selectedServer?.id === server.id ? 'active' : ''} cursor-pointer" data-dap-server="${server.id}" data-action="selectDapServerItem" data-server-id="${server.id}">
+                        <div class="server-item ${disabledClass} ${state.selectedServer?.id === server.id ? 'active' : ''} cursor-pointer" data-dap-server="${escapeHtml(server.id)}" data-action="selectDapServerItem" data-server-id="${escapeHtml(server.id)}">
                             ${renderServerNameHeader(server, { icon: '🐛', toggleAction: 'toggleWorkspaceDapServerEnabled' })}
-                            <div class="server-id">${server.id}</div>
+                            <div class="server-id">${escapeHtml(server.id)}</div>
                             <div class="server-actions">
                                 ${actions}
                             </div>
@@ -759,7 +759,7 @@ import { showToast } from './toast.js';
                                 return createSessionHTMLFn(session);
                             }
                             // Fallback (should not happen if admin-dap.js is loaded)
-                            return `<div data-session-id="${session.sessionId}" class="dap-session-item">${session.sessionName}</div>`;
+                            return `<div data-session-id="${escapeHtml(session.sessionId)}" class="dap-session-item">${escapeHtml(session.sessionName)}</div>`;
                         }).join('')}
                     `;
                 }).join('')}
@@ -784,9 +784,9 @@ import { showToast } from './toast.js';
                 const actions = renderServerActions(server.id, server);
 
                 return `
-                    <div class="server-item ${disabledClass} ${isSelected ? 'active' : ''} cursor-pointer" data-action="selectBspServerItem" data-server-id="${server.id}">
+                    <div class="server-item ${disabledClass} ${isSelected ? 'active' : ''} cursor-pointer" data-action="selectBspServerItem" data-server-id="${escapeHtml(server.id)}">
                         ${renderServerNameHeader(server, { icon: '🔨', toggleAction: 'toggleWorkspaceBspServerEnabled' })}
-                        <div class="server-id">${server.id}</div>
+                        <div class="server-id">${escapeHtml(server.id)}</div>
                         <div class="server-status-badge-container">
                             ${renderStatusBadge(server)}
                             ${server.statusMessage ? `<span class="server-status-message text-secondary font-md ml-sm">${escapeHtml(server.statusMessage)}</span>` : ''}
@@ -811,7 +811,7 @@ import { showToast } from './toast.js';
         async function startBspServerAction(serverId) {
             if (!state.selectedWorkspace) return;
             try {
-                await fetch(
+                await window.mcpAdeAuth.fetch(
                     `/api/admin/bsp/servers/${encodeURIComponent(state.selectedWorkspace)}/${serverId}/start-managed`,
                     { method: 'POST' }
                 );
@@ -831,7 +831,7 @@ import { showToast } from './toast.js';
             );
             if (!confirmed) return;
             try {
-                await fetch(
+                await window.mcpAdeAuth.fetch(
                     `/api/admin/bsp/servers/${encodeURIComponent(state.selectedWorkspace)}/${serverId}/restart`,
                     { method: 'POST' }
                 );
@@ -851,7 +851,7 @@ import { showToast } from './toast.js';
             );
             if (!confirmed) return;
             try {
-                await fetch(
+                await window.mcpAdeAuth.fetch(
                     `/api/admin/bsp/servers/${encodeURIComponent(state.selectedWorkspace)}/${serverId}/stop`,
                     { method: 'POST' }
                 );
@@ -945,7 +945,7 @@ import { showToast } from './toast.js';
 
             if (uri && serverId) {
                 try {
-                    const response = await fetch(`/api/admin/workspaces/${encodeURIComponent(uri)}/traces/${serverType}/${encodeURIComponent(serverId)}`, {
+                    const response = await window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(uri)}/traces/${serverType}/${encodeURIComponent(serverId)}`, {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ traceLevel: level })
@@ -997,8 +997,8 @@ import { showToast } from './toast.js';
                     <div class="console-header">
                         <div class="console-title">
                             <span class="server-source-icon">${titleIcon}</span>
-                            ${server.name}
-                            <span class="console-install-badge" data-server-id="${server.id}">${getInstallStatusBadge(server)}</span>
+                            ${escapeHtml(server.name)}
+                            <span class="console-install-badge" data-server-id="${escapeHtml(server.id)}">${getInstallStatusBadge(server)}</span>
                             <span class="status-indicator" id="sse-status"></span>
                         </div>
                         <div class="console-tabs">
@@ -1045,18 +1045,18 @@ import { showToast } from './toast.js';
                             <div class="install-panel">
                                 <h3>Global Install</h3>
                                 <div class="install-info">
-                                    <p><strong>Server:</strong> ${server.name}</p>
-                                    <p><strong>ID:</strong> ${server.id}</p>
+                                    <p><strong>Server:</strong> ${escapeHtml(server.name)}</p>
+                                    <p><strong>ID:</strong> ${escapeHtml(server.id)}</p>
                                 </div>
                                 <div class="installer-editor">
                                     <div class="editor-header">
                                         <span>installer.json</span>
                                         <div class="editor-actions">
-                                            <button class="editor-btn" data-action="saveInstallerJson" data-server-id="${server.id}" title="Save">💾 Save</button>
-                                            <button class="editor-btn" data-action="resetInstallerJson" data-server-id="${server.id}" title="Reset">↻ Reset</button>
+                                            <button class="editor-btn" data-action="saveInstallerJson" data-server-id="${escapeHtml(server.id)}" title="Save">💾 Save</button>
+                                            <button class="editor-btn" data-action="resetInstallerJson" data-server-id="${escapeHtml(server.id)}" title="Reset">↻ Reset</button>
                                             <span class="editor-separator"></span>
-                                            <button class="editor-btn install-run-btn" data-action="runInstaller" data-server-id="${server.id}" data-force="false" title="Install (check first, skip if already installed)">▶ Install</button>
-                                            <button class="editor-btn install-force-btn" data-action="runInstaller" data-server-id="${server.id}" data-force="true" title="Reinstall (skip check, always re-install)">⟳ Reinstall</button>
+                                            <button class="editor-btn install-run-btn" data-action="runInstaller" data-server-id="${escapeHtml(server.id)}" data-force="false" title="Install (check first, skip if already installed)">▶ Install</button>
+                                            <button class="editor-btn install-force-btn" data-action="runInstaller" data-server-id="${escapeHtml(server.id)}" data-force="true" title="Reinstall (skip check, always re-install)">⟳ Reinstall</button>
                                         </div>
                                     </div>
                                     <textarea id="installer-json-editor" class="json-editor" spellcheck="false"></textarea>
@@ -1131,7 +1131,7 @@ import { showToast } from './toast.js';
                     const settingsContent = document.getElementById('settings-content');
                     if (settingsContent && workspace) {
                         try {
-                            const settingsResponse = await fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/bsp-servers/${encodeURIComponent(serverId)}/settings`);
+                            const settingsResponse = await window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/bsp-servers/${encodeURIComponent(serverId)}/settings`);
                             const settings = settingsResponse.ok ? await settingsResponse.json() : [];
                             settingsContent.innerHTML = renderServerSettingsTab({ id: serverId, settings, isBsp: true }, workspace, []);
                             const bspTraceSetting = settings.find(s => s.key === 'trace');
@@ -1174,7 +1174,7 @@ import { showToast } from './toast.js';
                     const settingsContent = document.getElementById('settings-content');
                     if (settingsContent && workspace) {
                         try {
-                            const settingsResponse = await fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/dap-servers/${encodeURIComponent(serverId)}/settings`);
+                            const settingsResponse = await window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/dap-servers/${encodeURIComponent(serverId)}/settings`);
                             const settings = settingsResponse.ok ? await settingsResponse.json() : [];
                             settingsContent.innerHTML = renderServerSettingsTab({ id: serverId, settings, isDap: true }, workspace, []);
                             // Sync trace level from workspace-resolved settings (skip re-render if unchanged)
@@ -1195,9 +1195,9 @@ import { showToast } from './toast.js';
                 } else if (!bspServer) {
                     // LSP server - fetch config, workspace-resolved settings, and IDE settings
                     const [configResponse, settingsResponse, ideSettingsResponse] = await Promise.all([
-                        fetch(`/api/admin/lsp/configs/${serverId}`),
-                        workspace ? fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/lsp-servers/${encodeURIComponent(serverId)}/settings`) : null,
-                        workspace ? fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/lsp-servers/${encodeURIComponent(serverId)}/ide-settings`) : null
+                        window.mcpAdeAuth.fetch(`/api/admin/lsp/configs/${serverId}`),
+                        workspace ? window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/lsp-servers/${encodeURIComponent(serverId)}/settings`) : null,
+                        workspace ? window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/lsp-servers/${encodeURIComponent(serverId)}/ide-settings`) : null
                     ]);
                     if (!configResponse.ok) {
                         throw new Error('Failed to load server details');
@@ -1249,7 +1249,7 @@ import { showToast } from './toast.js';
                 console.error('Failed to load server details:', error);
                 const detailsContent = document.getElementById('overview-content');
                 if (detailsContent) {
-                    detailsContent.innerHTML = `<p class="error">Failed to load server details: ${error.message}</p>`;
+                    detailsContent.innerHTML = `<p class="error">Failed to load server details: ${escapeHtml(error.message)}</p>`;
                 }
             }
         }
@@ -1276,16 +1276,16 @@ import { showToast } from './toast.js';
                     <h4>General Information</h4>
                     <div class="detail-item">
                         <span class="detail-label">ID:</span>
-                        <span class="detail-value">${server.id}</span>
+                        <span class="detail-value">${escapeHtml(server.id)}</span>
                     </div>
                     <div class="detail-item">
                         <span class="detail-label">Name:</span>
-                        <span class="detail-value">${server.name || 'N/A'}</span>
+                        <span class="detail-value">${escapeHtml(server.name) || 'N/A'}</span>
                     </div>
                     ${server.description ? `
                     <div class="detail-item">
                         <span class="detail-label">Description:</span>
-                        <span class="detail-value">${server.description}</span>
+                        <span class="detail-value">${escapeHtml(server.description)}</span>
                     </div>
                     ` : ''}
                 </div>
@@ -1298,14 +1298,14 @@ import { showToast } from './toast.js';
                 ${commandStr ? `
                 <div class="details-section">
                     <h4>Command</h4>
-                    <pre class="command-preview">${commandStr}</pre>
+                    <pre class="command-preview">${escapeHtml(commandStr)}</pre>
                 </div>
                 ` : ''}
 
                 ${server.initializationOptions && Object.keys(server.initializationOptions).length > 0 ? `
                 <div class="details-section">
                     <h4>Initialization Options</h4>
-                    <pre class="detail-value">${JSON.stringify(server.initializationOptions, null, 2)}</pre>
+                    <pre class="detail-value">${escapeHtml(JSON.stringify(server.initializationOptions, null, 2))}</pre>
                 </div>
                 ` : ''}
 
@@ -1314,7 +1314,7 @@ import { showToast } from './toast.js';
                     <h4>Installation</h4>
                     <div class="detail-item">
                         <span class="detail-label">Install Path:</span>
-                        <span class="detail-value"><code>${server.installDir}</code></span>
+                        <span class="detail-value"><code>${escapeHtml(server.installDir)}</code></span>
                     </div>
                 </div>
                 ` : ''}
@@ -1371,11 +1371,11 @@ import { showToast } from './toast.js';
             return `
                 <div class="setting-item${isOverridden ? ' setting-item-overridden' : ''}">
                     <div class="setting-item-info">
-                        <div class="setting-item-label">${setting.key}</div>
+                        <div class="setting-item-label">${escapeHtml(setting.key)}</div>
                         <div class="setting-source-row">${sourceHint}</div>
                     </div>
                     <div class="setting-item-control">
-                        <span class="${isOverridden ? 'text-bright' : 'text-secondary'}">${setting.currentValue != null ? setting.currentValue : '<em>null</em>'}</span>
+                        <span class="${isOverridden ? 'text-bright' : 'text-secondary'}">${setting.currentValue != null ? escapeHtml(String(setting.currentValue)) : '<em>null</em>'}</span>
                     </div>
                 </div>
             `;
@@ -1492,7 +1492,7 @@ import { showToast } from './toast.js';
 
         async function clearConsole() {
             try {
-                await fetch('/api/admin/traces/lsp', { method: 'DELETE' });
+                await window.mcpAdeAuth.fetch('/api/admin/traces/lsp', { method: 'DELETE' });
 
                 // Clear traces for current workspace + server only
                 if (state.currentServerId) {
@@ -1529,7 +1529,7 @@ import { showToast } from './toast.js';
 
             clearServerActions(serverId);
             try {
-                const response = await fetch(
+                const response = await window.mcpAdeAuth.fetch(
                     `/api/admin/lsp/servers/${encodeURIComponent(state.selectedWorkspace)}/${serverId}/stop`,
                     { method: 'POST' }
                 );
@@ -1552,7 +1552,7 @@ import { showToast } from './toast.js';
 
             clearServerActions(serverId);
             try {
-                const response = await fetch(
+                const response = await window.mcpAdeAuth.fetch(
                     `/api/admin/lsp/servers/${encodeURIComponent(state.selectedWorkspace)}/${serverId}/start-managed`,
                     { method: 'POST' }
                 );
@@ -1583,7 +1583,7 @@ import { showToast } from './toast.js';
 
             clearServerActions(serverId);
             try {
-                const response = await fetch(
+                const response = await window.mcpAdeAuth.fetch(
                     `/api/admin/lsp/servers/${encodeURIComponent(state.selectedWorkspace)}/${serverId}/restart`,
                     { method: 'POST' }
                 );
@@ -1614,7 +1614,7 @@ import { showToast } from './toast.js';
 
             clearServerActions(serverId);
             try {
-                const response = await fetch(
+                const response = await window.mcpAdeAuth.fetch(
                     `/api/admin/lsp/servers/${encodeURIComponent(state.selectedWorkspace)}/${serverId}/disconnect`,
                     { method: 'POST' }
                 );
@@ -1637,7 +1637,7 @@ import { showToast } from './toast.js';
 
             clearServerActions(serverId);
             try {
-                const response = await fetch(
+                const response = await window.mcpAdeAuth.fetch(
                     `/api/admin/lsp/servers/${encodeURIComponent(state.selectedWorkspace)}/${serverId}/connect-ide`,
                     { method: 'POST' }
                 );
@@ -1686,7 +1686,7 @@ import { showToast } from './toast.js';
             const workspace = state.workspaces?.find(w => w.rootUri === uri);
             const newEnabled = !(workspace?.fileWatcherEnabled || false);
             try {
-                const response = await fetch(`/api/admin/workspaces/${encodeURIComponent(uri)}/file-watcher`, {
+                const response = await window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(uri)}/file-watcher`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ enabled: newEnabled, scope: 'workspace' })
@@ -1760,7 +1760,7 @@ import { showToast } from './toast.js';
 
             try {
                 const endpoint = taskType === 'build' ? 'build' : 'refresh';
-                await fetch(`/api/admin/workspaces/${encodeURIComponent(uri)}/${endpoint}`, {
+                await window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(uri)}/${endpoint}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ taskId })
@@ -1791,7 +1791,7 @@ import { showToast } from './toast.js';
         async function updateWorkspaceServerSettingAction(uri, serverId, settingKey, value, serverType) {
             if (settingKey === 'trace') {
                 const type = serverType || 'lsp';
-                const response = await fetch(`/api/admin/workspaces/${encodeURIComponent(uri)}/traces/${type}/${encodeURIComponent(serverId)}`, {
+                const response = await window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(uri)}/traces/${type}/${encodeURIComponent(serverId)}`, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ traceLevel: value })
@@ -1812,7 +1812,7 @@ import { showToast } from './toast.js';
         async function resetWorkspaceServerSettingAction(uri, serverId, key, serverType) {
             if (key === 'trace') {
                 const type = serverType || 'lsp';
-                const response = await fetch(`/api/admin/workspaces/${encodeURIComponent(uri)}/traces/${type}/${encodeURIComponent(serverId)}`, {
+                const response = await window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(uri)}/traces/${type}/${encodeURIComponent(serverId)}`, {
                     method: 'DELETE'
                 });
                 if (response.ok) showToast('Setting reset');
@@ -1831,14 +1831,14 @@ import { showToast } from './toast.js';
             const isBsp = state.selectedServer?.isBsp;
             try {
                 if (isBsp) {
-                    const settingsResponse = await fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/bsp-servers/${encodeURIComponent(serverId)}/settings`);
+                    const settingsResponse = await window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/bsp-servers/${encodeURIComponent(serverId)}/settings`);
                     const settings = settingsResponse.ok ? await settingsResponse.json() : [];
                     const settingsContent = document.getElementById('settings-content');
                     if (settingsContent) {
                         settingsContent.innerHTML = renderServerSettingsTab({ id: serverId, settings, isBsp: true }, workspace, []);
                     }
                 } else if (isDap) {
-                    const settingsResponse = await fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/dap-servers/${encodeURIComponent(serverId)}/settings`);
+                    const settingsResponse = await window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/dap-servers/${encodeURIComponent(serverId)}/settings`);
                     const settings = settingsResponse.ok ? await settingsResponse.json() : [];
                     const settingsContent = document.getElementById('settings-content');
                     if (settingsContent) {
@@ -1846,9 +1846,9 @@ import { showToast } from './toast.js';
                     }
                 } else {
                     const [configResponse, settingsResponse, ideSettingsResponse] = await Promise.all([
-                        fetch(`/api/admin/lsp/configs/${serverId}`),
-                        fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/lsp-servers/${encodeURIComponent(serverId)}/settings`),
-                        fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/lsp-servers/${encodeURIComponent(serverId)}/ide-settings`)
+                        window.mcpAdeAuth.fetch(`/api/admin/lsp/configs/${serverId}`),
+                        window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/lsp-servers/${encodeURIComponent(serverId)}/settings`),
+                        window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(workspace.rootUri)}/lsp-servers/${encodeURIComponent(serverId)}/ide-settings`)
                     ]);
                     const config = configResponse.ok ? await configResponse.json() : {};
                     const settings = settingsResponse.ok ? await settingsResponse.json() : [];

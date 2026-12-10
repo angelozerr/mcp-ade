@@ -10,6 +10,7 @@ import { getRuntimeStatusInfo, renderLoadingPlaceholder, renderServerLink, rende
     buildInstallOutputHTML, runServerInstaller, restoreInstallOutput } from './shared-ui.js';
 import { registerActions } from './event-delegation.js';
 import { showToast } from './toast.js';
+import { escapeHtml } from './trace-renderer.js';
 
 let selectedRuntime = null;
 let switchTabCallback = null;
@@ -35,18 +36,18 @@ function renderRuntimeItem(runtime) {
     const sourceIcon = getSourceIcon(runtime);
     const installBadge = getInstallStatusBadge(runtime);
     return `
-        <div class="server-item ${isActive}" data-action="showRuntimeDetails" data-runtime-id="${runtime.id}">
+        <div class="server-item ${isActive}" data-action="showRuntimeDetails" data-runtime-id="${escapeHtml(runtime.id)}">
             <div class="server-name d-flex align-center justify-between">
                 <span>
                     ${getStatusIconHTML(runtime)}
-                    ${runtime.name}
+                    ${escapeHtml(runtime.name)}
                 </span>
                 <span class="d-flex gap-xs align-center">
                     <span class="source-icon-container">${sourceIcon}</span>
                     <span class="install-badge-container">${installBadge}</span>
                 </span>
             </div>
-            <div class="server-id">${runtime.id} &middot; ${dependentCount} server${dependentCount !== 1 ? 's' : ''}</div>
+            <div class="server-id">${escapeHtml(runtime.id)} &middot; ${dependentCount} server${dependentCount !== 1 ? 's' : ''}</div>
         </div>
     `;
 }
@@ -138,8 +139,8 @@ function renderRuntimeDetailsPage(runtime) {
         <div class="console-header">
             <div class="console-title">
                 ${getStatusIconHTML(runtime)}
-                ${runtime.name || runtime.id}
-                <span class="console-install-badge" data-server-id="${runtime.id}">${getInstallStatusBadge(runtime)}</span>
+                ${escapeHtml(runtime.name || runtime.id)}
+                <span class="console-install-badge" data-server-id="${escapeHtml(runtime.id)}">${getInstallStatusBadge(runtime)}</span>
             </div>
             ${runtime.autoInstallable ? buildInstallerControlsHTML(runtime.id, 'installRuntime') : ''}
         </div>
@@ -147,7 +148,7 @@ function renderRuntimeDetailsPage(runtime) {
             <h3 class="text-success mt-0">Runtime Information</h3>
             <div class="detail-row">
                 <span class="detail-label">Runtime ID:</span>
-                <span class="detail-value"><code>${runtime.id}</code></span>
+                <span class="detail-value"><code>${escapeHtml(runtime.id)}</code></span>
             </div>
             <div class="detail-row">
                 <span class="detail-label">Status:</span>
@@ -176,9 +177,9 @@ function buildRuntimeDetailHTML(runtime) {
     const status = runtime.status || 'NOT_INSTALLED';
     const info = getRuntimeStatusInfo(status, runtime.autoInstallable);
     let statusLabel = (status === 'NOT_INSTALLED' || !status) ? 'Not checked' : info.label;
-    let statusHTML = `<span class="text-${info.cssClass}">${statusLabel}</span>`;
+    let statusHTML = `<span class="text-${info.cssClass}">${escapeHtml(statusLabel)}</span>`;
     if ((status === 'FAILED' || status === 'ERROR') && runtime.error) {
-        statusHTML += `<p class="text-error mt-xs">${runtime.error}</p>`;
+        statusHTML += `<p class="text-error mt-xs">${escapeHtml(runtime.error)}</p>`;
     }
 
     let typeHTML;
@@ -228,14 +229,14 @@ function buildRuntimeDetailHTML(runtime) {
         ${runtime.description ? `
         <div class="detail-row">
             <span class="detail-label">Description:</span>
-            <span class="detail-value">${runtime.description}</span>
+            <span class="detail-value">${escapeHtml(runtime.description)}</span>
         </div>
         ` : ''}
 
         ${runtime.resolvedPath ? `
         <div class="detail-row">
             <span class="detail-label">Path:</span>
-            <span id="runtime-resolved-path" class="detail-value"><code>${runtime.resolvedPath}</code></span>
+            <span id="runtime-resolved-path" class="detail-value"><code>${escapeHtml(runtime.resolvedPath)}</code></span>
         </div>
         ` : '<div class="detail-row"><span class="detail-label">Path:</span><span id="runtime-resolved-path" class="detail-value text-dimmed">Not resolved</span></div>'}
 
@@ -247,7 +248,7 @@ function buildRuntimeDetailHTML(runtime) {
         <div class="detail-row">
             <span class="detail-label">Source:</span>
             <span class="detail-value d-flex align-center gap-sm">
-                <select class="select-field font-md" data-action="changeRuntimeSourceMode" data-runtime-id="${runtime.id}" style="padding: 0.2rem 0.4rem;">
+                <select class="select-field font-md" data-action="changeRuntimeSourceMode" data-runtime-id="${escapeHtml(runtime.id)}" style="padding: 0.2rem 0.4rem;">
                     <option value="AUTO" ${(runtime.sourceMode || 'AUTO') === 'AUTO' ? 'selected' : ''}>Auto (System first, then embedded)</option>
                     <option value="SYSTEM" ${runtime.sourceMode === 'SYSTEM' ? 'selected' : ''}>System</option>
                     <option value="EMBEDDED" ${runtime.sourceMode === 'EMBEDDED' ? 'selected' : ''}>Embedded</option>
@@ -255,7 +256,7 @@ function buildRuntimeDetailHTML(runtime) {
                 <span id="runtime-fallback-banner">${runtime.fallbackUsed
                     ? '<span class="text-warning">⚠ Not on PATH — using embedded</span>'
                     : (runtime.sourceMode === 'EMBEDDED' && runtime.status === 'NOT_INSTALLED' && !runtime.resolvedPath && runtime.autoInstallable
-                        ? '<span class="text-warning">⚠ Not installed — <a href="#" class="link-accent" data-action="installRuntime" data-runtime-id="${runtime.id}">Install</a></span>'
+                        ? `<span class="text-warning">⚠ Not installed — <a href="#" class="link-accent" data-action="installRuntime" data-runtime-id="${escapeHtml(runtime.id)}">Install</a></span>`
                         : '')}</span>
             </span>
         </div>
@@ -268,7 +269,7 @@ function buildRuntimeDetailHTML(runtime) {
         ${runtime.url ? `
         <div class="detail-row">
             <span class="detail-label">Website:</span>
-            <span class="detail-value"><a href="${runtime.url}" target="_blank" class="link-accent">${runtime.url}</a></span>
+            <span class="detail-value"><a href="${escapeHtml(runtime.url)}" target="_blank" class="link-accent">${escapeHtml(runtime.url)}</a></span>
         </div>
         ` : ''}
 
@@ -284,7 +285,7 @@ function buildRuntimeDetailHTML(runtime) {
         ${!runtime.autoInstallable ? `
         <div class="p-lg bg-panel rounded mt-2xl border-left-warning">
             <strong>Manual Installation Required:</strong>
-            <p class="mt-xs mb-0">This runtime must be installed manually. ${runtime.url ? `Visit <a href="${runtime.url}" target="_blank" class="link-accent">${runtime.url}</a> for installation instructions.` : ''}</p>
+            <p class="mt-xs mb-0">This runtime must be installed manually. ${runtime.url ? `Visit <a href="${escapeHtml(runtime.url)}" target="_blank" class="link-accent">${escapeHtml(runtime.url)}</a> for installation instructions.` : ''}</p>
         </div>
         ` : ''}
 
@@ -352,9 +353,9 @@ function updateRuntimeDetailsStatus(runtime) {
     const status = runtime.status || 'NOT_INSTALLED';
     const info = getRuntimeStatusInfo(status, runtime.autoInstallable);
     const statusLabel = (status === 'NOT_INSTALLED' || !status) ? 'Not checked' : info.label;
-    let html = `<span class="text-${info.cssClass}">${statusLabel}</span>`;
+    let html = `<span class="text-${info.cssClass}">${escapeHtml(statusLabel)}</span>`;
     if ((status === 'FAILED' || status === 'ERROR') && runtime.error) {
-        html += `<p class="text-error mt-xs">${runtime.error}</p>`;
+        html += `<p class="text-error mt-xs">${escapeHtml(runtime.error)}</p>`;
     }
     statusEl.innerHTML = html;
 
@@ -366,7 +367,10 @@ function updateRuntimeDetailsPath(runtime) {
     const pathEl = document.getElementById('runtime-resolved-path');
     if (pathEl) {
         if (runtime.resolvedPath) {
-            pathEl.innerHTML = `<code>${runtime.resolvedPath}</code>`;
+            pathEl.textContent = '';
+            const code = document.createElement('code');
+            code.textContent = runtime.resolvedPath;
+            pathEl.appendChild(code);
             pathEl.classList.remove('text-dimmed');
         } else {
             pathEl.textContent = 'Not resolved';
@@ -384,7 +388,7 @@ function updateRuntimeDetailsPath(runtime) {
         if (runtime.fallbackUsed) {
             fallbackBanner.innerHTML = '<span class="text-warning">⚠ System not found — using embedded instead</span>';
         } else if (runtime.sourceMode === 'EMBEDDED' && runtime.status === 'NOT_INSTALLED' && !runtime.resolvedPath && runtime.autoInstallable) {
-            fallbackBanner.innerHTML = `<span class="text-warning">⚠ Not installed — <a href="#" class="link-accent" data-action="installRuntime" data-runtime-id="${runtime.id}">Install</a></span>`;
+            fallbackBanner.innerHTML = `<span class="text-warning">⚠ Not installed — <a href="#" class="link-accent" data-action="installRuntime" data-runtime-id="${escapeHtml(runtime.id)}">Install</a></span>`;
         } else {
             fallbackBanner.innerHTML = '';
         }
@@ -406,7 +410,7 @@ registerActions('change', {
         const runtimeId = el.dataset.runtimeId;
         const value = el.value;
         try {
-            const response = await fetch(`/api/admin/runtimes/${encodeURIComponent(runtimeId)}/source-mode`, {
+            const response = await window.mcpAdeAuth.fetch(`/api/admin/runtimes/${encodeURIComponent(runtimeId)}/source-mode`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ sourceMode: value })

@@ -16,7 +16,6 @@ package org.eclipse.mcp.ade.it;
 import org.eclipse.mcp.ade.extension.ExtensionRegistry;
 import org.eclipse.mcp.ade.lsp.server.LspServerConfig;
 import org.eclipse.mcp.ade.utils.UriUtils;
-import io.quarkiverse.mcp.server.test.McpAssured;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.awaitility.Awaitility;
@@ -78,7 +77,7 @@ class LspToolsTest {
 
     @Test
     void getDiagnostics() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("get_diagnostics", Map.of(
                             "cwd", cwd,
@@ -95,7 +94,7 @@ class LspToolsTest {
 
     @Test
     void getDocumentSymbols() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("get_document_symbols", Map.of(
                             "cwd", cwd,
@@ -112,7 +111,7 @@ class LspToolsTest {
 
     @Test
     void getCompletions() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("get_completions", Map.of(
                             "cwd", cwd,
@@ -131,7 +130,7 @@ class LspToolsTest {
 
     @Test
     void formatDocument() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("format_document", Map.of(
                             "cwd", cwd,
@@ -147,7 +146,7 @@ class LspToolsTest {
 
     @Test
     void getHoverInfo() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("get_hover_info", Map.of(
                             "cwd", cwd,
@@ -163,7 +162,7 @@ class LspToolsTest {
 
     @Test
     void openAndCloseDocument() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("open_document", Map.of(
                             "cwd", cwd,
@@ -176,7 +175,7 @@ class LspToolsTest {
                     .thenAssertResults();
         }
 
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("close_document", Map.of(
                             "cwd", cwd,
@@ -190,7 +189,7 @@ class LspToolsTest {
 
     @Test
     void rename() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("rename", Map.of(
                             "cwd", cwd,
@@ -207,7 +206,7 @@ class LspToolsTest {
 
     @Test
     void findReferences() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("find_references", Map.of(
                             "cwd", cwd,
@@ -223,7 +222,7 @@ class LspToolsTest {
 
     @Test
     void findReferencesBySymbolName() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("find_references", Map.of(
                             "cwd", cwd,
@@ -239,7 +238,7 @@ class LspToolsTest {
 
     @Test
     void getHoverInfoBySymbolName() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("get_hover_info", Map.of(
                             "cwd", cwd,
@@ -255,7 +254,7 @@ class LspToolsTest {
 
     @Test
     void getCodeActions() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("get_code_actions", Map.of(
                             "cwd", cwd,
@@ -273,7 +272,7 @@ class LspToolsTest {
 
     @Test
     void searchWorkspaceSymbolsWithMock() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("search_workspace_symbols", Map.of(
                             "cwd", cwd,
@@ -290,7 +289,7 @@ class LspToolsTest {
 
     @Test
     void searchWorkspaceSymbolsFilterByKind() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("search_workspace_symbols", Map.of(
                             "cwd", cwd,
@@ -309,7 +308,7 @@ class LspToolsTest {
 
     @Test
     void findReferencesBySymbolNameWithMock() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("find_references", Map.of(
                             "cwd", cwd,
@@ -325,7 +324,7 @@ class LspToolsTest {
 
     @Test
     void getHoverInfoBySymbolNameWithMock() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("get_hover_info", Map.of(
                             "cwd", cwd,
@@ -341,7 +340,7 @@ class LspToolsTest {
 
     @Test
     void findReferencesWithEnclosingSymbol() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("find_references", Map.of(
                             "cwd", cwd,

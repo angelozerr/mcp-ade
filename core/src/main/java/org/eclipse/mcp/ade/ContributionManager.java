@@ -16,6 +16,7 @@ package org.eclipse.mcp.ade;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import org.eclipse.mcp.ade.security.PathPolicy;
 import org.eclipse.mcp.ade.server.ServerConfigBase;
 import org.jboss.logging.Logger;
 
@@ -180,6 +181,12 @@ public class ContributionManager {
             String filePattern = lastSlash >= 0 ? normalizedPath.substring(lastSlash + 1) : normalizedPath;
 
             Path searchDir = dirPart.isEmpty() ? baseDir : baseDir.resolve(dirPart);
+            try {
+                searchDir = PathPolicy.requireContained(baseDir, searchDir);
+            } catch (SecurityException e) {
+                LOG.warnf("Rejected contribution bundle path escaping base dir: %s (%s)", normalizedPath, e.getMessage());
+                return resolved;
+            }
             String globPattern = "glob:" + filePattern;
 
             LOG.debugf("Expanding glob pattern: %s in directory: %s", globPattern, searchDir);
@@ -200,7 +207,13 @@ public class ContributionManager {
                 LOG.warnf("Failed to expand glob pattern %s: %s", normalizedPath, e.getMessage());
             }
         } else {
-            Path bundlePath = baseDir.resolve(normalizedPath);
+            Path bundlePath;
+            try {
+                bundlePath = PathPolicy.requireContained(baseDir, baseDir.resolve(normalizedPath));
+            } catch (SecurityException e) {
+                LOG.warnf("Rejected contribution bundle path escaping base dir: %s (%s)", normalizedPath, e.getMessage());
+                return resolved;
+            }
             if (Files.exists(bundlePath)) {
                 resolved.add(bundlePath.toAbsolutePath().toString());
                 LOG.debugf("Resolved bundle: %s (from %s)", bundlePath, contributorConfig.getServerId());
@@ -228,16 +241,21 @@ public class ContributionManager {
                 int lastSlash = normalizedPath.lastIndexOf('/');
                 String dirPart = lastSlash >= 0 ? normalizedPath.substring(0, lastSlash) : "";
                 if (!dirPart.isEmpty()) {
-                    extractResourceDirectory(contributorConfig.getResourceBasePath() + "/" + dirPart, targetServerHome.resolve(dirPart));
+                    Path target = PathPolicy.requireContained(targetServerHome, targetServerHome.resolve(dirPart));
+                    extractResourceDirectory(contributorConfig.getResourceBasePath() + "/" + dirPart, target);
                 }
             } else if (normalizedPath.endsWith("/") || !normalizedPath.contains(".")) {
                 // It's a directory
-                extractResourceDirectory(resourcePath, targetServerHome.resolve(normalizedPath));
+                Path target = PathPolicy.requireContained(targetServerHome, targetServerHome.resolve(normalizedPath));
+                extractResourceDirectory(resourcePath, target);
             } else {
                 // It's a single file
-                extractResourceFile(resourcePath, targetServerHome.resolve(normalizedPath));
+                Path target = PathPolicy.requireContained(targetServerHome, targetServerHome.resolve(normalizedPath));
+                extractResourceFile(resourcePath, target);
             }
 
+        } catch (SecurityException e) {
+            LOG.warnf("Rejected contribution bundle path escaping server home: %s (%s)", normalizedPath, e.getMessage());
         } catch (IOException e) {
             LOG.warnf("Failed to extract bundle %s from resources: %s", normalizedPath, e.getMessage());
         }

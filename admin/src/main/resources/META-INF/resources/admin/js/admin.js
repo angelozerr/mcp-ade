@@ -47,7 +47,7 @@ let adminWebSocket = null;
 function toggleTheme() {
     const next = getCurrentTheme() === 'dark' ? 'light' : 'dark';
     setTheme(next);
-    fetch('/api/admin/settings/admin.theme', {
+    window.mcpAdeAuth.fetch('/api/admin/settings/admin.theme', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ value: next })
@@ -56,12 +56,22 @@ function toggleTheme() {
 
 // ========== WebSocket ==========
 
-function connectAdminWebSocket() {
+async function connectAdminWebSocket(tokenOverride) {
+    // The WebSocket API cannot set custom headers, so the admin token is
+    // passed as a query parameter for this one endpoint only. Like authFetch,
+    // this never force-prompts up front: it connects with whatever token (if
+    // any) is already cached, and only prompts if the server closes the
+    // connection with a policy violation (see onclose below) - so when the
+    // server has authentication disabled (dev mode), the user is never
+    // interrupted by the prompt.
+    const token = tokenOverride !== undefined ? tokenOverride : window.mcpAdeAuth.getToken();
     return new Promise((resolve) => {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/api/admin/ws`;
+    const wsUrl = token
+        ? `${protocol}//${window.location.host}/api/admin/ws?token=${encodeURIComponent(token)}`
+        : `${protocol}//${window.location.host}/api/admin/ws`;
 
-    console.log('Connecting to WebSocket:', wsUrl);
+    console.log('Connecting to WebSocket:', `${protocol}//${window.location.host}/api/admin/ws`);
     adminWebSocket = new WebSocket(wsUrl);
 
     adminWebSocket.onopen = () => {
@@ -84,7 +94,15 @@ function connectAdminWebSocket() {
         console.error('WebSocket error:', error);
     };
 
-    adminWebSocket.onclose = () => {
+    adminWebSocket.onclose = (event) => {
+        if (event.code === 1008) {
+            // Policy violation: the server rejected/required the admin token.
+            // Treat like a 401 on the REST API: clear it, re-prompt, reconnect.
+            console.warn('WebSocket closed due to missing/invalid admin token, re-authenticating...');
+            window.mcpAdeAuth.clearToken();
+            window.mcpAdeAuth.promptForToken().then((newToken) => connectAdminWebSocket(newToken));
+            return;
+        }
         console.log('WebSocket closed, reconnecting in 3s...');
         setTimeout(connectAdminWebSocket, 3000);
     };

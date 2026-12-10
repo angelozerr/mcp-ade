@@ -19,6 +19,7 @@ import org.eclipse.mcp.ade.extension.Extension;
 import org.eclipse.mcp.ade.extension.ExtensionRegistry;
 import org.eclipse.mcp.ade.runtime.RuntimeConfig;
 import org.eclipse.mcp.ade.runtime.RuntimeRegistry;
+import org.eclipse.mcp.ade.security.PathPolicy;
 import org.eclipse.mcp.ade.server.ServerConfigBase;
 import org.eclipse.mcp.ade.variable.VariableContext;
 import org.eclipse.mcp.ade.variable.VariableResolverRegistry;
@@ -153,6 +154,11 @@ public class ExtensionAdminResource {
         }
     }
 
+    /** ZIP/JAR local-file-header magic number. */
+    private static final byte[] ZIP_MAGIC = {0x50, 0x4B, 0x03, 0x04};
+    /** Empty-archive magic number (end-of-central-directory only). */
+    private static final byte[] ZIP_EMPTY_MAGIC = {0x50, 0x4B, 0x05, 0x06};
+
     @POST
     @Path("/upload")
     @Consumes(MediaType.MULTIPART_FORM_DATA)
@@ -169,11 +175,30 @@ public class ExtensionAdminResource {
                     .build();
         }
 
+        try {
+            PathPolicy.requireSafeIdentifier(extensionId, "extensionId");
+        } catch (SecurityException e) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity(Map.of("error", e.getMessage()))
+                    .build();
+        }
+
         java.nio.file.Path uploadedPath = file.uploadedFile();
-        String fileName = file.fileName();
+        // Never use the client-supplied file name for the on-disk path: derive a
+        // server-generated name instead, and only accept the file after verifying
+        // its magic bytes look like a ZIP/JAR archive.
+        String clientFileName = file.fileName() != null ? file.fileName() : "";
+        String archiveExtension = clientFileName.toLowerCase(Locale.ROOT).endsWith(".jar") ? "jar" : "zip";
         java.nio.file.Path renamedPath = null;
         try {
-            renamedPath = uploadedPath.getParent().resolve(fileName);
+            if (!looksLikeZipArchive(uploadedPath)) {
+                return Response.status(Response.Status.BAD_REQUEST)
+                        .entity(Map.of("error", "Uploaded file is not a valid ZIP/JAR archive"))
+                        .build();
+            }
+
+            String generatedFileName = "upload-" + UUID.randomUUID() + "." + archiveExtension;
+            renamedPath = uploadedPath.getParent().resolve(generatedFileName);
             Files.move(uploadedPath, renamedPath);
 
             ExtensionRegistry registry = application.getExtensionRegistry();
@@ -197,6 +222,23 @@ public class ExtensionAdminResource {
             } catch (IOException ignored) {
             }
         }
+    }
+
+    /**
+     * Checks that the uploaded file starts with a recognized ZIP/JAR magic
+     * number, instead of trusting the client-supplied file name/extension.
+     */
+    private static boolean looksLikeZipArchive(java.nio.file.Path path) {
+        byte[] header = new byte[4];
+        try (var in = Files.newInputStream(path)) {
+            int read = in.readNBytes(header, 0, header.length);
+            if (read < header.length) {
+                return false;
+            }
+        } catch (IOException e) {
+            return false;
+        }
+        return Arrays.equals(header, ZIP_MAGIC) || Arrays.equals(header, ZIP_EMPTY_MAGIC);
     }
 
     @POST
@@ -247,10 +289,25 @@ public class ExtensionAdminResource {
         return Response.ok(resolved).build();
     }
 
+    /**
+     * Checks that a destructive-action request body carries an explicit
+     * {@code "confirm": true} field, as required by M-08.
+     */
+    private static boolean isConfirmed(Map<String, Object> body) {
+        return body != null && Boolean.TRUE.equals(body.get("confirm"));
+    }
+
     @DELETE
     @Path("/{id}")
-    public Response removeExtension(@PathParam("id") String id) {
+    @Consumes(MediaType.APPLICATION_JSON)
+    public Response removeExtension(@PathParam("id") String id, Map<String, Object> body) {
+        if (!isConfirmed(body)) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity(Map.of("error", "Destructive action requires {\"confirm\": true} in the request body"))
+                    .build();
+        }
         try {
+            LOG.infof("Removing extension '%s' (confirmed)", id);
             application.getExtensionRegistry().removeExtension(id);
             return Response.ok(Map.of("success", true, "message", "Extension '" + id + "' removed")).build();
         } catch (IllegalStateException e) {
@@ -279,8 +336,15 @@ public class ExtensionAdminResource {
 
     @POST
     @Path("/{id}/disable")
-    public Response disableExtension(@PathParam("id") String id) {
+    @Consumes(MediaType.APPLICATION_JSON)
+    public Response disableExtension(@PathParam("id") String id, Map<String, Object> body) {
+        if (!isConfirmed(body)) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity(Map.of("error", "Destructive action requires {\"confirm\": true} in the request body"))
+                    .build();
+        }
         try {
+            LOG.infof("Disabling extension '%s' (confirmed)", id);
             application.disableExtension(id);
             return Response.ok(Map.of("success", true, "message", "Extension '" + id + "' disabled")).build();
         } catch (IllegalArgumentException e) {

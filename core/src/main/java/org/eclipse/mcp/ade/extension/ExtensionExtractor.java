@@ -29,6 +29,15 @@ public class ExtensionExtractor {
 
     private static final Logger LOG = Logger.getLogger(ExtensionExtractor.class);
 
+    /** Maximum total uncompressed size accepted from a single extension archive (archive-bomb guard). */
+    private static final long MAX_TOTAL_UNCOMPRESSED_BYTES = 1_073_741_824L; // 1 GB
+
+    /** Maximum number of entries accepted from a single extension archive (archive-bomb guard). */
+    private static final int MAX_ENTRY_COUNT = 100_000;
+
+    /** Maximum uncompressed/compressed ratio accepted for a single entry (archive-bomb guard). */
+    private static final long MAX_COMPRESSION_RATIO = 100L;
+
     public enum SourceType {
         FOLDER,
         ZIP,
@@ -95,7 +104,14 @@ public class ExtensionExtractor {
         try (InputStream fis = Files.newInputStream(archivePath);
              ZipInputStream zis = new ZipInputStream(fis)) {
             ZipEntry entry;
+            int entryCount = 0;
+            long totalUncompressedBytes = 0;
             while ((entry = zis.getNextEntry()) != null) {
+                entryCount++;
+                if (entryCount > MAX_ENTRY_COUNT) {
+                    throw new IOException("Archive contains too many entries (> " + MAX_ENTRY_COUNT + "): " + archivePath);
+                }
+
                 Path entryPath = targetDir.resolve(entry.getName()).normalize();
                 // Security: prevent zip slip
                 if (!entryPath.startsWith(targetDir)) {
@@ -105,10 +121,58 @@ public class ExtensionExtractor {
                     Files.createDirectories(entryPath);
                 } else {
                     Files.createDirectories(entryPath.getParent());
-                    Files.copy(zis, entryPath, StandardCopyOption.REPLACE_EXISTING);
+                    long compressedSize = entry.getCompressedSize();
+                    long written = 0;
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    try (java.io.OutputStream out = Files.newOutputStream(entryPath)) {
+                        while ((read = zis.read(buffer)) != -1) {
+                            written += read;
+                            totalUncompressedBytes += read;
+                            if (totalUncompressedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+                                throw new IOException("Archive exceeds maximum total uncompressed size (" +
+                                        MAX_TOTAL_UNCOMPRESSED_BYTES + " bytes): " + archivePath);
+                            }
+                            if (compressedSize > 0 && written > compressedSize * MAX_COMPRESSION_RATIO) {
+                                throw new IOException("Archive entry '" + entry.getName() +
+                                        "' exceeds maximum compression ratio (" + MAX_COMPRESSION_RATIO + "x)");
+                            }
+                            out.write(buffer, 0, read);
+                        }
+                    }
                 }
                 zis.closeEntry();
             }
+        } catch (IOException e) {
+            deleteQuietly(targetDir);
+            throw e;
+        }
+    }
+
+    /**
+     * Best-effort recursive delete of partially extracted output after an
+     * extraction is aborted (e.g. archive-bomb guard tripped).
+     */
+    private static void deleteQuietly(Path path) {
+        if (path == null || !Files.exists(path)) {
+            return;
+        }
+        try {
+            Files.walkFileTree(path, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                    Files.delete(file);
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult postVisitDirectory(Path dir, IOException exc) throws IOException {
+                    Files.delete(dir);
+                    return FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException e) {
+            LOG.warnf(e, "Failed to clean up partial extraction: %s", path);
         }
     }
 }

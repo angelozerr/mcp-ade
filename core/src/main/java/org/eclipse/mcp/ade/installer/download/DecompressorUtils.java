@@ -43,6 +43,15 @@ import java.util.zip.ZipFile;
 public class DecompressorUtils {
     private static final Logger LOG = Logger.getLogger(DecompressorUtils.class);
 
+    /** Maximum total uncompressed size accepted from a single archive (archive-bomb guard). */
+    private static final long MAX_TOTAL_UNCOMPRESSED_BYTES = 4L * 1024 * 1024 * 1024; // 4 GB
+
+    /** Maximum number of entries accepted from a single archive (archive-bomb guard). */
+    private static final int MAX_ENTRY_COUNT = 200_000;
+
+    /** Maximum uncompressed/compressed ratio accepted for a single entry, when the compressed size is known. */
+    private static final long MAX_COMPRESSION_RATIO = 100L;
+
     @FunctionalInterface
     public interface Decompressor {
         /**
@@ -89,9 +98,13 @@ public class DecompressorUtils {
     private static Path decompressZip(Path filePath, Path targetDir, ProgressMonitor progress) throws IOException {
         Files.createDirectories(targetDir);
         Set<String> topLevel = new HashSet<>();
+        long totalUncompressedBytes = 0;
 
         try (ZipFile zipFile = new ZipFile(filePath.toFile())) {
             int totalEntries = zipFile.size();
+            if (totalEntries > MAX_ENTRY_COUNT) {
+                throw new IOException("Archive contains too many entries (> " + MAX_ENTRY_COUNT + "): " + filePath);
+            }
             int processed = 0;
             int reportInterval = Math.max(1, totalEntries / 50);
 
@@ -114,9 +127,25 @@ public class DecompressorUtils {
                     Files.createDirectories(entryPath);
                 } else {
                     Files.createDirectories(entryPath.getParent());
+                    long compressedSize = entry.getCompressedSize();
+                    long written = 0;
                     try (InputStream in = zipFile.getInputStream(entry);
                          OutputStream out = Files.newOutputStream(entryPath)) {
-                        in.transferTo(out);
+                        byte[] buffer = new byte[8192];
+                        int read;
+                        while ((read = in.read(buffer)) != -1) {
+                            written += read;
+                            totalUncompressedBytes += read;
+                            if (totalUncompressedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+                                throw new IOException("Archive exceeds maximum total uncompressed size (" +
+                                        MAX_TOTAL_UNCOMPRESSED_BYTES + " bytes): " + filePath);
+                            }
+                            if (compressedSize > 0 && written > compressedSize * MAX_COMPRESSION_RATIO) {
+                                throw new IOException("Archive entry '" + entryName +
+                                        "' exceeds maximum compression ratio (" + MAX_COMPRESSION_RATIO + "x)");
+                            }
+                            out.write(buffer, 0, read);
+                        }
                     }
                 }
 
@@ -128,6 +157,9 @@ public class DecompressorUtils {
                             "Extracting (" + processed + "/" + totalEntries + " files)");
                 }
             }
+        } catch (IOException e) {
+            deleteQuietly(targetDir);
+            throw e;
         }
 
         return topLevel.size() == 1 ? targetDir.resolve(topLevel.iterator().next()) : null;
@@ -139,11 +171,18 @@ public class DecompressorUtils {
     private static Path decompress7z(Path filePath, Path targetDir, ProgressMonitor progress) throws IOException {
         Files.createDirectories(targetDir);
         Set<String> topLevel = new HashSet<>();
+        long totalUncompressedBytes = 0;
+        long compressedSize = Files.size(filePath);
 
         try (SevenZFile sevenZFile = SevenZFile.builder().setPath(filePath).get()) {
             int fileCount = 0;
             SevenZArchiveEntry entry;
             while ((entry = sevenZFile.getNextEntry()) != null) {
+                fileCount++;
+                if (fileCount > MAX_ENTRY_COUNT) {
+                    throw new IOException("Archive contains too many entries (> " + MAX_ENTRY_COUNT + "): " + filePath);
+                }
+
                 String entryName = entry.getName().replace("\\", "/");
 
                 String[] parts = entryName.split("/");
@@ -164,16 +203,31 @@ public class DecompressorUtils {
                         byte[] buffer = new byte[8192];
                         int bytesRead;
                         while ((bytesRead = sevenZFile.read(buffer)) != -1) {
+                            totalUncompressedBytes += bytesRead;
+                            if (totalUncompressedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+                                throw new IOException("Archive exceeds maximum total uncompressed size (" +
+                                        MAX_TOTAL_UNCOMPRESSED_BYTES + " bytes): " + filePath);
+                            }
+                            // 7z's solid-block compression spans multiple entries, so commons-compress
+                            // does not expose a meaningful per-entry compressed size (getCompressedSize()
+                            // isn't public API here); the ratio is instead checked against the whole
+                            // archive's on-disk size, which is this format's archive-bomb guard.
+                            if (compressedSize > 0 && totalUncompressedBytes > compressedSize * MAX_COMPRESSION_RATIO) {
+                                throw new IOException("Archive '" + filePath +
+                                        "' exceeds maximum compression ratio (" + MAX_COMPRESSION_RATIO + "x)");
+                            }
                             out.write(buffer, 0, bytesRead);
                         }
                     }
                 }
 
-                fileCount++;
                 if (progress != null && fileCount % 50 == 0) {
                     progress.reportProgress("Extracting (" + fileCount + " files)");
                 }
             }
+        } catch (IOException e) {
+            deleteQuietly(targetDir);
+            throw e;
         }
 
         return topLevel.size() == 1 ? targetDir.resolve(topLevel.iterator().next()) : null;
@@ -191,6 +245,7 @@ public class DecompressorUtils {
         Set<String> topLevel = new HashSet<>();
         long totalSize = Files.size(filePath);
         long bytesProcessed = 0;
+        long totalUncompressedBytes = 0;
         int fileCount = 0;
         long lastReportedPercent = -1;
 
@@ -199,6 +254,11 @@ public class DecompressorUtils {
 
             TarArchiveEntry entry;
             while ((entry = tarInputStream.getNextTarEntry()) != null) {
+                fileCount++;
+                if (fileCount > MAX_ENTRY_COUNT) {
+                    throw new IOException("Archive contains too many entries (> " + MAX_ENTRY_COUNT + "): " + filePath);
+                }
+
                 String entryName = entry.getName().replace("\\", "/");
 
                 String[] parts = entryName.split("/");
@@ -216,7 +276,16 @@ public class DecompressorUtils {
                 } else {
                     Files.createDirectories(entryPath.getParent());
                     try (OutputStream out = Files.newOutputStream(entryPath)) {
-                        tarInputStream.transferTo(out);
+                        byte[] buffer = new byte[8192];
+                        int read;
+                        while ((read = tarInputStream.read(buffer)) != -1) {
+                            totalUncompressedBytes += read;
+                            if (totalUncompressedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+                                throw new IOException("Archive exceeds maximum total uncompressed size (" +
+                                        MAX_TOTAL_UNCOMPRESSED_BYTES + " bytes): " + filePath);
+                            }
+                            out.write(buffer, 0, read);
+                        }
                     }
 
                     if ((entry.getMode() & 0100) != 0) {
@@ -225,7 +294,6 @@ public class DecompressorUtils {
                 }
 
                 bytesProcessed += entry.getSize() + 512;
-                fileCount++;
                 if (progress != null && totalSize > 0) {
                     int progressRange = 100 - progressOffset;
                     long currentPercent = progressOffset + Math.min(bytesProcessed * progressRange / totalSize, progressRange - 1);
@@ -236,6 +304,9 @@ public class DecompressorUtils {
                     }
                 }
             }
+        } catch (IOException e) {
+            deleteQuietly(targetDir);
+            throw e;
         }
 
         return topLevel.size() == 1 ? targetDir.resolve(topLevel.iterator().next()) : null;
@@ -255,9 +326,19 @@ public class DecompressorUtils {
             try {
                 byte[] buffer = new byte[8192];
                 long lastReportedPercent = -1;
+                long decompressedBytes = 0;
                 try (OutputStream out = Files.newOutputStream(tarFilePath)) {
                     int bytesRead;
                     while ((bytesRead = gzipInputStream.read(buffer)) != -1) {
+                        decompressedBytes += bytesRead;
+                        if (decompressedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+                            throw new IOException("Archive exceeds maximum total uncompressed size (" +
+                                    MAX_TOTAL_UNCOMPRESSED_BYTES + " bytes): " + filePath);
+                        }
+                        if (compressedSize > 0 && decompressedBytes > compressedSize * MAX_COMPRESSION_RATIO) {
+                            throw new IOException("Archive '" + filePath +
+                                    "' exceeds maximum compression ratio (" + MAX_COMPRESSION_RATIO + "x)");
+                        }
                         out.write(buffer, 0, bytesRead);
                         if (progress != null && compressedSize > 0) {
                             long percent = Math.min(cis.getBytesRead() * 50 / compressedSize, 49);
@@ -280,13 +361,32 @@ public class DecompressorUtils {
      */
     private static Path decompressGz(Path filePath, Path targetDir, ProgressMonitor progress) throws IOException {
         Files.createDirectories(targetDir);
+        long compressedSize = Files.size(filePath);
 
         try (InputStream fis = Files.newInputStream(filePath);
              BufferedInputStream bis = new BufferedInputStream(fis);
              GZIPInputStream gzipInputStream = new GZIPInputStream(bis)) {
 
             Path outputFile = targetDir.resolve(stripExtension(filePath));
-            Files.copy(gzipInputStream, outputFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            byte[] buffer = new byte[8192];
+            long decompressedBytes = 0;
+            try (OutputStream out = Files.newOutputStream(outputFile)) {
+                int bytesRead;
+                while ((bytesRead = gzipInputStream.read(buffer)) != -1) {
+                    decompressedBytes += bytesRead;
+                    if (decompressedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+                        Files.deleteIfExists(outputFile);
+                        throw new IOException("File exceeds maximum allowed decompressed size (" +
+                                MAX_TOTAL_UNCOMPRESSED_BYTES + " bytes): " + filePath);
+                    }
+                    if (compressedSize > 0 && decompressedBytes > compressedSize * MAX_COMPRESSION_RATIO) {
+                        Files.deleteIfExists(outputFile);
+                        throw new IOException("File '" + filePath +
+                                "' exceeds maximum compression ratio (" + MAX_COMPRESSION_RATIO + "x)");
+                    }
+                    out.write(buffer, 0, bytesRead);
+                }
+            }
             return outputFile;
         }
     }
@@ -305,9 +405,19 @@ public class DecompressorUtils {
             try {
                 byte[] buffer = new byte[8192];
                 long lastReportedPercent = -1;
+                long decompressedBytes = 0;
                 try (OutputStream out = Files.newOutputStream(tarFilePath)) {
                     int bytesRead;
                     while ((bytesRead = xzInputStream.read(buffer)) != -1) {
+                        decompressedBytes += bytesRead;
+                        if (decompressedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+                            throw new IOException("Archive exceeds maximum total uncompressed size (" +
+                                    MAX_TOTAL_UNCOMPRESSED_BYTES + " bytes): " + filePath);
+                        }
+                        if (compressedSize > 0 && decompressedBytes > compressedSize * MAX_COMPRESSION_RATIO) {
+                            throw new IOException("Archive '" + filePath +
+                                    "' exceeds maximum compression ratio (" + MAX_COMPRESSION_RATIO + "x)");
+                        }
                         out.write(buffer, 0, bytesRead);
                         if (progress != null && compressedSize > 0) {
                             long percent = Math.min(cis.getBytesRead() * 50 / compressedSize, 49);
@@ -322,6 +432,33 @@ public class DecompressorUtils {
             } finally {
                 Files.deleteIfExists(tarFilePath);
             }
+        }
+    }
+
+    /**
+     * Best-effort recursive delete of partially extracted output after an
+     * extraction is aborted (e.g. archive-bomb guard tripped).
+     */
+    private static void deleteQuietly(Path path) {
+        if (path == null || !Files.exists(path)) {
+            return;
+        }
+        try {
+            Files.walkFileTree(path, new java.nio.file.SimpleFileVisitor<Path>() {
+                @Override
+                public java.nio.file.FileVisitResult visitFile(Path file, java.nio.file.attribute.BasicFileAttributes attrs) throws IOException {
+                    Files.delete(file);
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public java.nio.file.FileVisitResult postVisitDirectory(Path dir, IOException exc) throws IOException {
+                    Files.delete(dir);
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException e) {
+            LOG.warnf(e, "Failed to clean up partial extraction: %s", path);
         }
     }
 

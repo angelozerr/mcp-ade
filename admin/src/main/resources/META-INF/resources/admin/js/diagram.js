@@ -1,3 +1,5 @@
+import { escapeHtml } from './trace-renderer.js';
+
 let serverDiagramNetwork = null;
 let workspaceDiagramNetwork = null;
 let diagramCallbacks = {};
@@ -46,12 +48,15 @@ function buildNodes(filteredServers, currentServerId, colors) {
     return filteredServers.map(server => {
         const icon = server.isExtension ? '🧩' : (server.isDap ? '🐛' : '🚀');
         const label = `${icon} ${server.name || server.id}`;
+        // vis-network renders a string `title` as a tooltip via innerHTML, so it
+        // must be escaped even though `label` (canvas-rendered text) does not.
+        const safeDescription = escapeHtml(server.description || server.name || server.id);
         return {
             id: server.id,
             label: label,
             title: server.id === currentServerId
-                ? (server.description || server.name || server.id)
-                : `${server.description || server.name || server.id}\n\n💡 Double-click to open`,
+                ? safeDescription
+                : `${safeDescription}\n\n💡 Double-click to open`,
             color: getNodeColor(server, currentServerId, colors),
             font: {
                 color: colors.fontColor,

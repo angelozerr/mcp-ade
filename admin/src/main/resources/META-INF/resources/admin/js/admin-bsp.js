@@ -13,6 +13,7 @@ import {
 } from './shared-ui.js';
 import { LanguageFilter } from './language-filter.js';
 import { registerActions } from './event-delegation.js';
+import { escapeHtml } from './trace-renderer.js';
 
 let selectedBspServer = null;
 let currentBspServerTab = 'overview';
@@ -23,11 +24,11 @@ function renderBspServerItem(server) {
     const isActive = selectedBspServer === server.id ? 'active' : '';
     const extDisabled = server.extensionEnabled === false;
     const disabledClass = extDisabled ? 'server-disabled-by-extension' : (!server.enabled ? 'server-disabled' : '');
-    const extDisabledTitle = extDisabled ? `Disabled because extension '${server.extensionId}' is disabled` : '';
+    const extDisabledTitle = extDisabled ? `Disabled because extension '${escapeHtml(server.extensionId)}' is disabled` : '';
     return `
-        <div class="server-item ${isActive} ${disabledClass}" data-action="showBspServerDetails" data-server-id="${server.id}"${extDisabledTitle ? ` title="${extDisabledTitle}"` : ''}>
+        <div class="server-item ${isActive} ${disabledClass}" data-action="showBspServerDetails" data-server-id="${escapeHtml(server.id)}"${extDisabledTitle ? ` title="${extDisabledTitle}"` : ''}>
             ${renderServerNameHeader(server, { icon: '🔨', toggleAction: 'toggleBspServerEnabled' })}
-            <div class="server-id">${server.id}</div>
+            <div class="server-id">${escapeHtml(server.id)}</div>
         </div>
     `;
 }
@@ -125,8 +126,8 @@ function renderBspServerDetailsHTML(serverId, server) {
         <div class="console-header">
             <div class="console-title">
                 <span class="server-source-icon">🔨</span>
-                ${server.name || server.id}
-                <span class="console-install-badge" data-server-id="${server.id}">${getInstallStatusBadge(server)}</span>
+                ${escapeHtml(server.name || server.id)}
+                <span class="console-install-badge" data-server-id="${escapeHtml(server.id)}">${getInstallStatusBadge(server)}</span>
             </div>
             <div class="console-tabs">
                 <button class="tab-button ${currentBspServerTab === 'overview' ? 'active' : ''}" data-action="switchBspServerTab" data-tab="overview">Overview</button>
@@ -140,7 +141,7 @@ function renderBspServerDetailsHTML(serverId, server) {
                     <h3 class="text-success mt-0">Build Server Information</h3>
                     <div class="detail-row">
                         <span class="detail-label">Server ID:</span>
-                        <span class="detail-value"><code>${server.id}</code></span>
+                        <span class="detail-value"><code>${escapeHtml(server.id)}</code></span>
                     </div>
                     <div id="bsp-server-detail-section">
                         ${server._detailLoaded ? buildBspServerDetailHTML(server) : renderLoadingPlaceholder()}
@@ -163,14 +164,14 @@ function buildBspServerDetailHTML(server) {
         ${server.description ? `
         <div class="detail-row">
             <span class="detail-label">Description:</span>
-            <span class="detail-value">${server.description}</span>
+            <span class="detail-value">${escapeHtml(server.description)}</span>
         </div>
         ` : ''}
 
         ${server.url ? `
         <div class="detail-row">
             <span class="detail-label">URL:</span>
-            <span class="detail-value"><a href="${server.url}" target="_blank" class="link-accent">${server.url}</a></span>
+            <span class="detail-value"><a href="${escapeHtml(server.url)}" target="_blank" class="link-accent">${escapeHtml(server.url)}</a></span>
         </div>
         ` : ''}
 
@@ -179,7 +180,7 @@ function buildBspServerDetailHTML(server) {
         ${server.installDir ? `
         <div class="detail-row">
             <span class="detail-label">Install Path:</span>
-            <span class="detail-value"><code>${server.installDir}</code></span>
+            <span class="detail-value"><code>${escapeHtml(server.installDir)}</code></span>
         </div>
         ` : ''}
 

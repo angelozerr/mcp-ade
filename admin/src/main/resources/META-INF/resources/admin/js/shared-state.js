@@ -1,3 +1,5 @@
+import { escapeHtml } from './trace-renderer.js';
+
 export const state = {
     selectedWorkspace: null,
     workspaces: [],
@@ -189,7 +191,7 @@ let languageConfigsPromise = null;
 
 export async function loadLspConfigs() {
     try {
-        const response = await fetch('/api/admin/lsp/configs');
+        const response = await window.mcpAdeAuth.fetch('/api/admin/lsp/configs');
         const configs = await response.json();
         state.lspConfigs = {};
         configs.forEach(config => {
@@ -214,7 +216,7 @@ export async function ensureLspConfigs() {
 
 export async function loadDapConfigs() {
     try {
-        const response = await fetch('/api/admin/dap/configs');
+        const response = await window.mcpAdeAuth.fetch('/api/admin/dap/configs');
         const configs = await response.json();
         state.dapConfigs = {};
         configs.forEach(config => {
@@ -239,7 +241,7 @@ export async function ensureDapConfigs() {
 
 export async function loadBspConfigs() {
     try {
-        const response = await fetch('/api/admin/bsp/configs');
+        const response = await window.mcpAdeAuth.fetch('/api/admin/bsp/configs');
         const configs = await response.json();
         state.bspConfigs = {};
         configs.forEach(config => {
@@ -264,7 +266,7 @@ export async function ensureBspConfigs() {
 
 export async function loadRuntimeConfigs() {
     try {
-        const response = await fetch('/api/admin/runtimes');
+        const response = await window.mcpAdeAuth.fetch('/api/admin/runtimes');
         const runtimes = await response.json();
         state.runtimeConfigs = {};
         runtimes.forEach(rt => { state.runtimeConfigs[rt.id] = rt; });
@@ -284,7 +286,7 @@ export async function ensureRuntimeConfigs() {
 
 export async function loadExtensionConfigs() {
     try {
-        const response = await fetch('/api/admin/extensions');
+        const response = await window.mcpAdeAuth.fetch('/api/admin/extensions');
         if (!response.ok) throw new Error('Failed to load extensions');
         state.extensionConfigs = (await response.json()).sort((a, b) => (a.id || '').localeCompare(b.id || ''));
         state.extensionsData = state.extensionConfigs;
@@ -304,7 +306,7 @@ export async function ensureExtensionConfigs() {
 
 export async function loadLanguageConfigs() {
     try {
-        const response = await fetch('/api/admin/languages');
+        const response = await window.mcpAdeAuth.fetch('/api/admin/languages');
         state.languageConfigs = await response.json();
         console.log('Loaded', state.languageConfigs.length, 'language configs');
     } catch (error) {
@@ -324,7 +326,7 @@ export async function ensureLspConfigDetail(serverId) {
     const config = state.lspConfigs?.[serverId];
     if (!config || config._detailLoaded) return config;
     try {
-        const response = await fetch(`/api/admin/lsp/configs/${serverId}`);
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/lsp/configs/${serverId}`);
         const detail = await response.json();
         Object.assign(config, detail);
         config._detailLoaded = true;
@@ -338,7 +340,7 @@ export async function ensureDapConfigDetail(serverId) {
     const config = state.dapConfigs?.[serverId];
     if (!config || config._detailLoaded) return config;
     try {
-        const response = await fetch(`/api/admin/dap/configs/${serverId}`);
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/dap/configs/${serverId}`);
         const detail = await response.json();
         Object.assign(config, detail);
         config._detailLoaded = true;
@@ -352,7 +354,7 @@ export async function ensureBspConfigDetail(serverId) {
     const config = state.bspConfigs?.[serverId];
     if (!config || config._detailLoaded) return config;
     try {
-        const response = await fetch(`/api/admin/bsp/configs/${serverId}`);
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/bsp/configs/${serverId}`);
         const detail = await response.json();
         Object.assign(config, detail);
         config._detailLoaded = true;
@@ -366,7 +368,7 @@ export async function ensureRuntimeConfigDetail(runtimeId) {
     const config = state.runtimeConfigs?.[runtimeId];
     if (!config || config._detailLoaded) return config;
     try {
-        const response = await fetch(`/api/admin/runtimes/${runtimeId}`);
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/runtimes/${runtimeId}`);
         const detail = await response.json();
         Object.assign(config, detail);
         config._detailLoaded = true;
@@ -380,7 +382,7 @@ export async function ensureExtensionConfigDetail(extensionId) {
     const config = state.extensionConfigs?.find(e => e.id === extensionId);
     if (!config || config._detailLoaded) return config;
     try {
-        const response = await fetch(`/api/admin/extensions/${encodeURIComponent(extensionId)}`);
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/extensions/${encodeURIComponent(extensionId)}`);
         const detail = await response.json();
         Object.assign(config, detail);
         config._detailLoaded = true;
@@ -394,7 +396,7 @@ export async function ensureLanguageConfigDetail(languageId) {
     const config = state.languageConfigs?.find(l => l.id === languageId);
     if (!config || config._detailLoaded) return config;
     try {
-        const response = await fetch(`/api/admin/languages/${encodeURIComponent(languageId)}`);
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/languages/${encodeURIComponent(languageId)}`);
         const detail = await response.json();
         Object.assign(config, detail);
         config._detailLoaded = true;
@@ -438,23 +440,23 @@ export function formatWorkspaceContributeInfo(server, contributedByMap) {
 
     if (contributesTo.length > 0) {
         const full = contributesTo.join(', ');
-        const styled = contributesTo.map(id => `<span class="text-secondary">${id}</span>`).join(', ');
+        const styled = contributesTo.map(id => `<span class="text-secondary">${escapeHtml(id)}</span>`).join(', ');
         const displayStyled = full.length > 20
-            ? contributesTo.slice(0, 1).map(id => `<span class="text-secondary">${id}</span>`).join('') + ', <span class="text-secondary">...</span>'
+            ? contributesTo.slice(0, 1).map(id => `<span class="text-secondary">${escapeHtml(id)}</span>`).join('') + ', <span class="text-secondary">...</span>'
             : styled;
         text = ` <span class="text-muted font-2xl font-bold">→</span> ${displayStyled}`;
         if (full.length > 20) {
-            tooltip = `Contributes to: ${full}`;
+            tooltip = `Contributes to: ${escapeHtml(full)}`;
         }
     } else if (contributedBy.length > 0) {
         const full = contributedBy.join(', ');
-        const styled = contributedBy.map(id => `<span class="text-secondary">${id}</span>`).join(', ');
+        const styled = contributedBy.map(id => `<span class="text-secondary">${escapeHtml(id)}</span>`).join(', ');
         const displayStyled = full.length > 20
-            ? contributedBy.slice(0, 1).map(id => `<span class="text-secondary">${id}</span>`).join('') + ', <span class="text-secondary">...</span>'
+            ? contributedBy.slice(0, 1).map(id => `<span class="text-secondary">${escapeHtml(id)}</span>`).join('') + ', <span class="text-secondary">...</span>'
             : styled;
         text = ` <span class="text-muted font-2xl font-bold">←</span> ${displayStyled}`;
         if (full.length > 20) {
-            tooltip = `Contributed by: ${full}`;
+            tooltip = `Contributed by: ${escapeHtml(full)}`;
         }
     }
 

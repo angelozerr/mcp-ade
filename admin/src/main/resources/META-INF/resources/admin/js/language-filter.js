@@ -1,3 +1,5 @@
+import { escapeHtml } from './trace-renderer.js';
+
 export class LanguageFilter {
 
     constructor(parentContainer, getConfigs, onFilterChange, options) {
@@ -146,7 +148,7 @@ export class LanguageFilter {
 
         this._highlightedIndex = 0;
         this._dropdown.innerHTML = options.map((lang, i) =>
-            `<div class="language-filter-option${i === 0 ? ' highlighted' : ''}">${lang}</div>`
+            `<div class="language-filter-option${i === 0 ? ' highlighted' : ''}">${escapeHtml(lang)}</div>`
         ).join('');
         this._dropdown.classList.add('visible');
 

@@ -1,6 +1,7 @@
 import { state, updateSearchBoxVisibility, ensureLanguageConfigs, ensureLanguageConfigDetail } from './shared-state.js';
 import { renderLoadingPlaceholder, renderServerLink, selectListItem } from './shared-ui.js';
 import { registerActions } from './event-delegation.js';
+import { escapeHtml } from './trace-renderer.js';
 
 let selectedLanguage = null;
 let languagesData = [];
@@ -33,15 +34,15 @@ function renderLanguageItem(lang) {
         : '';
 
     return `
-        <div class="server-item ${isActive}" data-action="showLanguageDetails" data-language-id="${lang.id}">
+        <div class="server-item ${isActive}" data-action="showLanguageDetails" data-language-id="${escapeHtml(lang.id)}">
             <div class="server-name d-flex align-center justify-between">
                 <span>
-                    <span class="server-source-icon" title="${sourceLabel}">${sourceIcon}</span>
-                    ${displayName}
+                    <span class="server-source-icon" title="${escapeHtml(sourceLabel)}">${sourceIcon}</span>
+                    ${escapeHtml(displayName)}
                 </span>
                 ${serverCount > 0 ? `<span class="badge badge-info">${serverCount} server${serverCount !== 1 ? 's' : ''}</span>` : ''}
             </div>
-            <div class="server-id">${lang.id}${extensionsPreview ? ` · ${extensionsPreview}` : ''}</div>
+            <div class="server-id">${escapeHtml(lang.id)}${extensionsPreview ? ` · ${escapeHtml(extensionsPreview)}` : ''}</div>
         </div>
     `;
 }
@@ -105,7 +106,7 @@ async function showLanguageDetails(languageId, scroll) {
         <div class="console-header">
             <div class="console-title">
                 <span class="server-source-icon">${sourceIcon}</span>
-                ${displayName}
+                ${escapeHtml(displayName)}
             </div>
             <div class="console-controls"></div>
         </div>
@@ -137,7 +138,7 @@ function buildLanguageSummaryHTML(lang) {
         aliasesHTML = `
             <div class="detail-row">
                 <span class="detail-label">Aliases:</span>
-                <span class="detail-value">${lang.aliases.map(a => `<code>${a}</code>`).join(', ')}</span>
+                <span class="detail-value">${lang.aliases.map(a => `<code>${escapeHtml(a)}</code>`).join(', ')}</span>
             </div>
         `;
     }
@@ -147,7 +148,7 @@ function buildLanguageSummaryHTML(lang) {
         extensionsHTML = `
             <div class="detail-row">
                 <span class="detail-label">Extensions:</span>
-                <span class="detail-value">${lang.extensions.map(e => `<code>${e}</code>`).join(' ')}</span>
+                <span class="detail-value">${lang.extensions.map(e => `<code>${escapeHtml(e)}</code>`).join(' ')}</span>
             </div>
         `;
     }
@@ -157,7 +158,7 @@ function buildLanguageSummaryHTML(lang) {
 
         <div class="detail-row">
             <span class="detail-label">Language ID:</span>
-            <span class="detail-value"><code>${lang.id}</code></span>
+            <span class="detail-value"><code>${escapeHtml(lang.id)}</code></span>
         </div>
 
         <div class="detail-row">
@@ -176,7 +177,7 @@ function buildLanguageDetailHTML(lang) {
         filenamesHTML = `
             <div class="detail-row">
                 <span class="detail-label">Filenames:</span>
-                <span class="detail-value">${lang.filenames.map(f => `<code>${f}</code>`).join(' ')}</span>
+                <span class="detail-value">${lang.filenames.map(f => `<code>${escapeHtml(f)}</code>`).join(' ')}</span>
             </div>
         `;
     }
@@ -186,7 +187,7 @@ function buildLanguageDetailHTML(lang) {
         filenamePatternsHTML = `
             <div class="detail-row">
                 <span class="detail-label">Filename Patterns:</span>
-                <span class="detail-value">${lang.filenamePatterns.map(p => `<code>${p}</code>`).join(' ')}</span>
+                <span class="detail-value">${lang.filenamePatterns.map(p => `<code>${escapeHtml(p)}</code>`).join(' ')}</span>
             </div>
         `;
     }
@@ -196,7 +197,7 @@ function buildLanguageDetailHTML(lang) {
         firstLineHTML = `
             <div class="detail-row">
                 <span class="detail-label">First Line:</span>
-                <span class="detail-value"><code>${lang.firstLine}</code></span>
+                <span class="detail-value"><code>${escapeHtml(lang.firstLine)}</code></span>
             </div>
         `;
     }
@@ -256,10 +257,10 @@ function buildLanguageDetailHTML(lang) {
 function renderFilterBadges(server) {
     let html = '';
     if (server.pattern) {
-        html += ` <span class="selector-tag" style="font-size:0.75rem">pattern: ${server.pattern}</span>`;
+        html += ` <span class="selector-tag" style="font-size:0.75rem">pattern: ${escapeHtml(server.pattern)}</span>`;
     }
     if (server.scheme) {
-        html += ` <span class="selector-tag" style="font-size:0.75rem">scheme: ${server.scheme}</span>`;
+        html += ` <span class="selector-tag" style="font-size:0.75rem">scheme: ${escapeHtml(server.scheme)}</span>`;
     }
     return html;
 }

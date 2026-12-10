@@ -22,6 +22,7 @@ import org.eclipse.mcp.ade.dap.session.DapSessionEvent;
 import org.eclipse.mcp.ade.dap.session.DapSessionManager;
 import org.eclipse.mcp.ade.runtime.RuntimeRegistry;
 import org.eclipse.mcp.ade.runtime.RuntimeStatusChangeEvent;
+import org.eclipse.mcp.ade.security.AdminAuthService;
 import org.eclipse.mcp.ade.event.ExtensionEnabledChangeEvent;
 import org.eclipse.mcp.ade.event.ServerEnabledChangeEvent;
 import org.eclipse.mcp.ade.server.ServerBase;
@@ -34,6 +35,7 @@ import org.eclipse.mcp.ade.mcp.McpClientChangeEvent;
 import org.eclipse.mcp.ade.mcp.McpClientTracker;
 import org.eclipse.mcp.ade.workspace.WorkspaceChangeEvent;
 import io.quarkiverse.mcp.server.runtime.ConnectionManager;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
@@ -87,6 +89,19 @@ public class AdminWebSocketEndpoint {
     @Inject
     RuntimeRegistry runtimeRegistry;
 
+    @Inject
+    AdminAuthService adminAuthService;
+
+    /**
+     * WARNING - DEV MODE ONLY, see {@link org.eclipse.mcp.ade.security.SecurityFilters#securityEnabled}
+     * for the full rationale. This field exists only so the WebSocket
+     * handshake's defense-in-depth token check agrees with that filter;
+     * never set the underlying property to {@code false} outside the
+     * project's own {@code %dev.} override.
+     */
+    @ConfigProperty(name = "mcp.admin.security.enabled", defaultValue = "true")
+    boolean securityEnabled;
+
     // Thread-safe set of active WebSocket sessions
     private final Set<Session> sessions = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
@@ -114,12 +129,32 @@ public class AdminWebSocketEndpoint {
 
     @OnOpen
     public void onOpen(Session session) {
+        // Defense in depth: SecurityFilters is expected to reject this handshake
+        // upstream (finding C-01), but WebSocket container internals vary enough
+        // across implementations that the token is re-checked here directly.
+        // Skipped when mcp.admin.security.enabled=false (local dev convenience),
+        // matching SecurityFilters so the two layers never disagree.
+        if (securityEnabled && !adminAuthService.isValidToken(extractToken(session))) {
+            LOG.warnf("Rejected unauthenticated WebSocket handshake: %s", session.getId());
+            try {
+                session.close(new CloseReason(CloseReason.CloseCodes.VIOLATED_POLICY, "Unauthorized"));
+            } catch (java.io.IOException e) {
+                // ignore: session is being discarded anyway
+            }
+            return;
+        }
+
         session.getAsyncRemote().setSendTimeout(5000);
         sessions.add(session);
         LOG.infof("WebSocket client connected: %s (total: %d)", session.getId(), sessions.size());
 
         // Send initial state snapshot
         sendInitialState(session);
+    }
+
+    private static String extractToken(Session session) {
+        List<String> values = session.getRequestParameterMap().get("token");
+        return (values == null || values.isEmpty()) ? null : values.get(0);
     }
 
     @OnClose

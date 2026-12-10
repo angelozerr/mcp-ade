@@ -18,10 +18,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.eclipse.mcp.ade.utils.OSUtils;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.URL;
+import java.util.Map;
 import java.util.function.Function;
 
 /**
@@ -128,26 +125,10 @@ public class OpenVsxAssetFetcher implements AssetFetcher {
         reporter.setText("> Loading Open VSX extension info: " + urlStr);
 
         try {
-            URL url = new URL(urlStr);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            try {
-                conn.setRequestMethod("GET");
-                conn.setRequestProperty("Accept", "application/json");
-                int responseCode = conn.getResponseCode();
-                if (responseCode != 200) {
-                    throw new RuntimeException("Open VSX API returned HTTP " + responseCode);
-                }
-                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream()))) {
-                    StringBuilder sb = new StringBuilder();
-                    String line;
-                    while ((line = br.readLine()) != null) {
-                        sb.append(line);
-                    }
-                    return sb.toString();
-                }
-            } finally {
-                conn.disconnect();
-            }
+            // Reuses DownloadUtils' hardened GET (HTTPS-only, SSRF address-range
+            // checks, validated redirects, size/timeout caps) instead of a raw
+            // HttpURLConnection.
+            return DownloadUtils.fetchText(urlStr, Map.of("Accept", "application/json")).body();
         } catch (Exception e) {
             reporter.setText("Error while loading Open VSX extension info: ", e);
         }

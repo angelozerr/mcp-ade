@@ -183,12 +183,21 @@ public class WorkspaceAdminResource {
 
     /**
      * Close a workspace: shutdown all its LSP servers and remove from memory.
+     * Destructive (M-08): requires an explicit confirm=true query parameter.
      */
     @DELETE
     @Path("/workspaces/{uri}")
-    public Response closeWorkspace(@PathParam("uri") String uriParam) {
+    public Response closeWorkspace(@PathParam("uri") String uriParam,
+                                    @QueryParam("confirm") @DefaultValue("false") boolean confirm) {
+        if (!confirm) {
+            return Response.status(400)
+                    .entity(Map.of("error", "Closing a workspace is destructive; pass ?confirm=true to proceed"))
+                    .build();
+        }
+
         URI uri = URI.create(uriParam);
 
+        LOG.infof("Closing workspace %s", uri);
         application.closeWorkspace(uri);
 
         return Response.ok()

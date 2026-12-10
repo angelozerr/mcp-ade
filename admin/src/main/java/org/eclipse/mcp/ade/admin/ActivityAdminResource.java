@@ -15,6 +15,7 @@ package org.eclipse.mcp.ade.admin;
 
 import org.eclipse.mcp.ade.admin.ws.ActivityStateWsMessage;
 import org.eclipse.mcp.ade.operation.OperationActor;
+import org.eclipse.mcp.ade.operation.OperationContext;
 import org.eclipse.mcp.ade.operation.OperationTracker;
 import io.quarkiverse.mcp.server.Cancellation;
 import io.quarkiverse.mcp.server.Progress;
@@ -70,22 +71,33 @@ public class ActivityAdminResource {
 
     private final Map<String, ReplayCancellation> activeReplays = new ConcurrentHashMap<>();
 
-    @SuppressWarnings("unchecked")
     @POST
     @Path("/replay")
     @Consumes(MediaType.APPLICATION_JSON)
     public Response replay(Map<String, Object> body) {
-        String toolName = (String) body.get("toolName");
-        Map<String, Object> arguments = (Map<String, Object>) body.get("arguments");
-
-        if (toolName == null) {
-            return Response.status(400).entity(Map.of("error", "toolName is required")).build();
+        // H-04: replay must reference an already-recorded operation; the tool name and
+        // arguments are looked up from that record, never taken from the request body.
+        // This prevents the endpoint from being usable as a generic "invoke any MCP tool
+        // with attacker-chosen arguments" RPC.
+        String operationId = body != null ? (String) body.get("operationId") : null;
+        if (operationId == null || operationId.isEmpty()) {
+            return Response.status(400).entity(Map.of("error", "operationId is required")).build();
         }
+
+        OperationContext recorded = operationTracker.findOperationById(operationId);
+        if (recorded == null || !"tool".equals(recorded.getKind())) {
+            return Response.status(404).entity(Map.of("error", "Recorded operation not found: " + operationId)).build();
+        }
+
+        String toolName = recorded.getName();
+        Map<String, Object> arguments = recorded.getArguments();
 
         ToolManager.ToolInfo tool = toolManager.getTool(toolName);
         if (tool == null || tool.method().isEmpty()) {
             return Response.status(404).entity(Map.of("error", "Tool not found: " + toolName)).build();
         }
+
+        LOG.infof("Replaying recorded operation %s: tool=%s arguments=%s", operationId, toolName, arguments);
 
         Method method = tool.method().get();
         Object bean = Arc.container().instance(method.getDeclaringClass()).get();

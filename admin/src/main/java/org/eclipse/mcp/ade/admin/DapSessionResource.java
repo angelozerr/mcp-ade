@@ -16,6 +16,7 @@ package org.eclipse.mcp.ade.admin;
 import org.eclipse.mcp.ade.Application;
 import org.eclipse.mcp.ade.admin.dto.CreateDapSessionRequest;
 import org.eclipse.mcp.ade.admin.dto.ErrorResponse;
+import org.eclipse.mcp.ade.dap.LaunchConfigSecurity;
 import org.eclipse.mcp.ade.dap.server.DapServerConfig;
 import org.eclipse.mcp.ade.dap.session.DapSession;
 import org.eclipse.mcp.ade.operation.OperationActor;
@@ -113,13 +114,27 @@ public class DapSessionResource {
             @QueryParam("debugMode") boolean debugMode,
             Map<String, Object> launchConfig) {
 
-        LOG.infof("Launching DAP session: sessionId=%s, debugMode=%s, config=%s", sessionId, debugMode, launchConfig);
-
         try {
             DapSession session = sessionManager.getSession(sessionId);
             if (session == null) {
                 return Response.status(Response.Status.NOT_FOUND)
                         .entity(Map.of("error", "Session not found: " + sessionId))
+                        .build();
+            }
+
+            // Audit trail: resolved launch configuration together with who created/is launching
+            // the session, so the trace is attributable even though the caller is authenticated.
+            LOG.infof("Launching DAP session: sessionId=%s, debugMode=%s, createdBy=%s, launchedBy=%s, config=%s",
+                    sessionId, debugMode, session.getCreatedBy(), OperationActor.USER, launchConfig);
+
+            // Defense-in-depth: a launch configuration is effectively code. Escalation-prone
+            // fields (JVM agents, non-standard runtimeExecutable, LD_PRELOAD/NODE_OPTIONS env
+            // overrides, ...) require an explicit opt-in even from an authenticated caller.
+            String offendingField = LaunchConfigSecurity.checkLaunchConfig(launchConfig);
+            if (offendingField != null) {
+                LOG.warnf("Rejecting DAP launch for session %s: %s", sessionId, offendingField);
+                return Response.status(Response.Status.BAD_REQUEST)
+                        .entity(Map.of("error", LaunchConfigSecurity.rejectionMessage(offendingField)))
                         .build();
             }
 

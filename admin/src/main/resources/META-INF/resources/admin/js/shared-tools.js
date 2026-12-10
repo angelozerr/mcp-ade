@@ -12,7 +12,7 @@ let toolsLoading = null;
 export async function ensureToolsLoaded() {
     if (toolsCache) return toolsCache;
     if (toolsLoading) return toolsLoading;
-    toolsLoading = fetch('/api/admin/mcp/tools')
+    toolsLoading = window.mcpAdeAuth.fetch('/api/admin/mcp/tools')
         .then(r => r.json())
         .then(tools => { toolsCache = tools; toolsLoading = null; return tools; })
         .catch(e => { toolsLoading = null; throw e; });

@@ -14,6 +14,7 @@
 package org.eclipse.mcp.ade.dap.tools;
 
 import org.eclipse.mcp.ade.Application;
+import org.eclipse.mcp.ade.dap.LaunchConfigSecurity;
 import org.eclipse.mcp.ade.dap.server.DapServerConfig;
 import org.eclipse.mcp.ade.dap.server.DapConfigurationTemplate;
 import org.eclipse.mcp.ade.dap.server.DapServerResolver;
@@ -42,6 +43,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.eclipse.lsp4j.debug.*;
 import org.eclipse.lsp4j.debug.Thread;
+import org.jboss.logging.Logger;
 
 import java.net.URI;
 import java.nio.file.Path;
@@ -69,6 +71,8 @@ import static org.eclipse.mcp.ade.tools.CancellationSupport.executeWithCancellat
  */
 @Singleton
 public class DapDebugTools {
+
+    private static final Logger LOG = Logger.getLogger(DapDebugTools.class);
 
     @Inject
     DapSessionManager sessionManager;
@@ -364,6 +368,15 @@ public class DapDebugTools {
             Cancellation cancellation,
             Progress progress,
             Tasks tasks) {
+
+        // Defense-in-depth: a launch/attach configuration is effectively code. Escalation-prone
+        // fields (JVM agents, non-standard runtimeExecutable, LD_PRELOAD/NODE_OPTIONS env
+        // overrides, ...) require an explicit opt-in even from an authenticated caller.
+        String offendingField = LaunchConfigSecurity.checkLaunchConfig(configuration);
+        if (offendingField != null) {
+            LOG.warnf("Rejecting start_debugging for debuggerId=%s: %s", debuggerId, offendingField);
+            throw new ToolException(LaunchConfigSecurity.rejectionMessage(offendingField));
+        }
 
         // If the client supports MCP tasks and the debug adapter (or its runtime) still needs
         // to be installed, run as a task so the AI agent is not blocked for minutes.
@@ -897,6 +910,10 @@ public class DapDebugTools {
             String expression,
             Integer frameId,
             Cancellation cancellation) {
+
+        // Audit trail: expression evaluation can execute arbitrary code in the debuggee, so
+        // record what was evaluated and against which session.
+        LOG.infof("Evaluating expression in debug session %s: %s", sessionId, expression);
 
         DapSession session = sessionManager.getSession(sessionId);
 

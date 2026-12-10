@@ -13,6 +13,7 @@
  *******************************************************************************/
 package org.eclipse.mcp.ade.lsp.tools;
 
+import org.eclipse.mcp.ade.security.PathPolicy;
 import org.eclipse.mcp.ade.tools.ToolException;
 import org.eclipse.lsp4j.*;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
@@ -26,6 +27,18 @@ import java.util.*;
 
 /**
  * Applies LSP TextEdits and WorkspaceEdits to files on disk.
+ * <p>
+ * Every file operation here is driven by a client-supplied URI (from an LSP
+ * tool call or a server-produced WorkspaceEdit). Before touching the
+ * filesystem, each target URI is required to resolve inside the calling
+ * tool's {@code cwd} (workspace root, already required as an argument by
+ * every file-mutating MCP tool) via {@link PathPolicy#requireFileUriContained},
+ * preventing an authenticated-but-untrusted MCP client from reading/writing/
+ * moving/deleting arbitrary files outside the workspace it claims to operate
+ * on (CWE-22/CWE-73). The root is taken from the caller rather than looked up
+ * from the live {@code Application}/workspace registry so this class stays a
+ * plain, container-independent utility (testable with a plain temp directory,
+ * no CDI/Quarkus context required).
  */
 public final class TextEditApplier {
 
@@ -35,16 +48,17 @@ public final class TextEditApplier {
     /**
      * Apply a list of TextEdits to a file on disk.
      *
+     * @param cwd     the workspace root the operation is confined to
      * @param fileUri the file URI
      * @param edits   the text edits to apply
      * @return the number of edits applied
      */
-    public static int applyTextEdits(String fileUri, List<? extends TextEdit> edits) {
+    public static int applyTextEdits(String cwd, String fileUri, List<? extends TextEdit> edits) {
         if (edits == null || edits.isEmpty()) {
             return 0;
         }
 
-        Path filePath = Path.of(URI.create(fileUri));
+        Path filePath = resolveContainedPath(cwd, fileUri);
         String content;
         try {
             content = Files.readString(filePath, StandardCharsets.UTF_8);
@@ -66,10 +80,11 @@ public final class TextEditApplier {
     /**
      * Apply a WorkspaceEdit to files on disk.
      *
+     * @param cwd  the workspace root the operation is confined to
      * @param edit the workspace edit
      * @return summary of applied changes (file URI -> number of edits)
      */
-    public static Map<String, Integer> applyWorkspaceEdit(WorkspaceEdit edit) {
+    public static Map<String, Integer> applyWorkspaceEdit(String cwd, WorkspaceEdit edit) {
         Map<String, Integer> summary = new LinkedHashMap<>();
 
         if (edit.getDocumentChanges() != null) {
@@ -83,15 +98,15 @@ public final class TextEditApplier {
                             textEdits.add(te.getLeft());
                         }
                     }
-                    int count = applyTextEdits(uri, textEdits);
+                    int count = applyTextEdits(cwd, uri, textEdits);
                     summary.put(uri, count);
                 } else {
-                    applyResourceOperation(change.getRight(), summary);
+                    applyResourceOperation(cwd, change.getRight(), summary);
                 }
             }
         } else if (edit.getChanges() != null) {
             for (Map.Entry<String, List<TextEdit>> entry : edit.getChanges().entrySet()) {
-                int count = applyTextEdits(entry.getKey(), entry.getValue());
+                int count = applyTextEdits(cwd, entry.getKey(), entry.getValue());
                 summary.put(entry.getKey(), count);
             }
         }
@@ -99,28 +114,47 @@ public final class TextEditApplier {
         return summary;
     }
 
-    private static void applyResourceOperation(ResourceOperation operation, Map<String, Integer> summary) {
+    private static void applyResourceOperation(String cwd, ResourceOperation operation, Map<String, Integer> summary) {
         try {
             if (operation instanceof RenameFile renameFile) {
-                Path oldPath = Path.of(URI.create(renameFile.getOldUri()));
-                Path newPath = Path.of(URI.create(renameFile.getNewUri()));
+                Path oldPath = resolveContainedPath(cwd, renameFile.getOldUri());
+                Path newPath = resolveContainedPath(cwd, renameFile.getNewUri());
                 Files.createDirectories(newPath.getParent());
                 Files.move(oldPath, newPath);
                 summary.put(renameFile.getNewUri(), 1);
             } else if (operation instanceof CreateFile createFile) {
-                Path path = Path.of(URI.create(createFile.getUri()));
+                Path path = resolveContainedPath(cwd, createFile.getUri());
                 Files.createDirectories(path.getParent());
                 if (!Files.exists(path)) {
                     Files.createFile(path);
                 }
                 summary.put(createFile.getUri(), 1);
             } else if (operation instanceof DeleteFile deleteFile) {
-                Path path = Path.of(URI.create(deleteFile.getUri()));
+                Path path = resolveContainedPath(cwd, deleteFile.getUri());
                 Files.deleteIfExists(path);
                 summary.put(deleteFile.getUri(), 1);
             }
         } catch (IOException e) {
             throw new ToolException("Failed to apply resource operation: " + operation, e);
+        }
+    }
+
+    /**
+     * Resolves a client-supplied file:// URI to a filesystem path, asserting it
+     * falls within the given workspace root.
+     *
+     * @throws ToolException if {@code cwd} is blank, the URI is not a
+     *                        {@code file://} URI, or it escapes {@code cwd}.
+     */
+    private static Path resolveContainedPath(String cwd, String fileUri) {
+        if (cwd == null || cwd.isBlank()) {
+            throw new ToolException("Cannot apply file operation: missing workspace root (cwd) for " + fileUri);
+        }
+        URI uri = URI.create(fileUri);
+        try {
+            return PathPolicy.requireFileUriContained(uri, List.of(Path.of(cwd)));
+        } catch (SecurityException e) {
+            throw new ToolException(e.getMessage(), e);
         }
     }
 

@@ -517,7 +517,8 @@ export async function cancelProgressTask(taskId) {
     } else if (/^(install|start|restart)-/.test(taskId)) {
         const serverId = taskId.replace(/^(install|start|restart)-/, '');
         if (state.runtimeConfigs?.[serverId]) {
-            apiPath = `/api/admin/runtimes/progress/${encodeURIComponent(taskId)}/cancel`;
+            // Runtime task cancellation is destructive and requires explicit confirmation server-side.
+            apiPath = `/api/admin/runtimes/progress/${encodeURIComponent(taskId)}/cancel?confirm=true`;
         } else {
             const apiType = state.bspConfigs?.[serverId] ? 'bsp' : state.dapConfigs?.[serverId] ? 'dap' : 'lsp';
             apiPath = `/api/admin/${apiType}/progress/${encodeURIComponent(taskId)}/cancel`;
@@ -535,7 +536,7 @@ export async function cancelProgressTask(taskId) {
     }
 
     try {
-        const response = await fetch(apiPath, { method: 'POST' });
+        const response = await window.mcpAdeAuth.fetch(apiPath, { method: 'POST' });
         if (!response.ok) {
             const error = await response.json();
             console.error('Failed to cancel task:', error);

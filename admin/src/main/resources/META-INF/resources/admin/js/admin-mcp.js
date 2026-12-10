@@ -19,7 +19,7 @@ let currentMcpConsoleTab = 'traces';
 
 export async function loadMcpClients() {
     try {
-        const response = await fetch('/api/admin/mcp/clients');
+        const response = await window.mcpAdeAuth.fetch('/api/admin/mcp/clients');
         const newClients = await response.json();
         mcpClients = newClients;
         renderMcpClients();
@@ -58,7 +58,7 @@ function renderMcpClients() {
 
         return `
             <div class="workspace-item cursor-pointer ${client.id === selectedMcpClient ? 'active' : ''}"
-                 data-action="selectMcpClient" data-client-id="${client.id}"
+                 data-action="selectMcpClient" data-client-id="${escapeHtml(client.id)}"
                  title="${escapeHtml(client.id)}">
                 <div class="mb-xs font-bold">
                     📱 ${escapeHtml(client.name)}
@@ -220,7 +220,7 @@ async function changeMcpTraceLevel(newLevel) {
     renderMcpConsole();
 
     try {
-        const response = await fetch('/api/admin/traces/mcp', {
+        const response = await window.mcpAdeAuth.fetch('/api/admin/traces/mcp', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ traceLevel: newLevel })
@@ -280,7 +280,7 @@ export function renderMcpConsoleWithHighlights() {
 
 async function clearMcpConsole() {
     try {
-        await fetch('/api/admin/traces/mcp', { method: 'DELETE' });
+        await window.mcpAdeAuth.fetch('/api/admin/traces/mcp', { method: 'DELETE' });
 
         if (selectedMcpClient) {
             mcpTracesByClient[selectedMcpClient] = [];

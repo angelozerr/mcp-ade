@@ -18,10 +18,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.URL;
+import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
@@ -57,7 +57,7 @@ public class GitHubAssetFetcher implements AssetFetcher {
 
         public ReleaseMatcher(boolean prerelease, String tagGlob) {
             this.prerelease = prerelease;
-            this.tagPattern = tagGlob != null ? compileGlobToRegex(tagGlob) : null;
+            this.tagPattern = tagGlob != null ? GlobPattern.compile(tagGlob) : null;
         }
 
         @Override
@@ -70,13 +70,6 @@ public class GitHubAssetFetcher implements AssetFetcher {
                 return tagPattern.matcher(tagName).matches();
             }
             return true;
-        }
-
-        private static Pattern compileGlobToRegex(String glob) {
-            String regex = glob
-                    .replace(".", "\\.")
-                    .replace("*", ".*");
-            return Pattern.compile(regex);
         }
     }
 
@@ -99,7 +92,7 @@ public class GitHubAssetFetcher implements AssetFetcher {
         public AssetMatcher(String assetPattern) {
             if (assetPattern.contains("*")) {
                 this.assetPattern = null;
-                this.globPattern = compileGlobToRegex(assetPattern);
+                this.globPattern = GlobPattern.compile(assetPattern);
             } else {
                 this.assetPattern = assetPattern;
                 this.globPattern = null;
@@ -123,23 +116,68 @@ public class GitHubAssetFetcher implements AssetFetcher {
             }
             return false;
         }
+    }
 
-        /**
-         * Converts a simple glob pattern to a compiled regular expression.
-         *
-         * <p>Currently supports only '*' as a wildcard matching any sequence of characters.</p>
-         *
-         * @param glob the glob pattern to convert
-         * @return the compiled regex {@link Pattern}
-         */
-        private static Pattern compileGlobToRegex(String glob) {
-            // Escape '.' and replace '*' with '.*' for regex matching
-            String regex = glob
-                    .replace(".", "\\.")    // Escape dot character
-                    .replace("*", ".*");    // Replace '*' with regex wildcard
-            return Pattern.compile(regex);
+    /**
+     * Converts a simple glob pattern (as used in installer config for
+     * {@code tagGlob}/{@code assetPattern}) into a safe, non-backtracking regex.
+     *
+     * <p>Every character that is not a glob metacharacter is escaped before being
+     * passed to {@link Pattern#compile}, preventing regex injection. {@code ?}
+     * matches exactly one non-separator character, {@code *} matches a
+     * (possessive, non-backtracking) run of non-separator characters, and
+     * {@code **} matches any sequence including separators. The input length is
+     * capped to guard against pathological patterns.</p>
+     */
+    static final class GlobPattern {
+
+        private static final int MAX_GLOB_LENGTH = 256;
+
+        private GlobPattern() {
+        }
+
+        static Pattern compile(String glob) {
+            if (glob == null || glob.length() > MAX_GLOB_LENGTH) {
+                throw new IllegalArgumentException("Glob pattern is null or exceeds the maximum length of " +
+                        MAX_GLOB_LENGTH + " characters: " + glob);
+            }
+            StringBuilder regex = new StringBuilder(glob.length() + 8);
+            regex.append("\\A");
+            int i = 0;
+            int n = glob.length();
+            while (i < n) {
+                char c = glob.charAt(i);
+                if (c == '*') {
+                    if (i + 1 < n && glob.charAt(i + 1) == '*') {
+                        regex.append(".*+");
+                        i += 2;
+                    } else {
+                        regex.append("[^/]*+");
+                        i++;
+                    }
+                } else if (c == '?') {
+                    regex.append("[^/]");
+                    i++;
+                } else if ("\\.+()[]{}|^$".indexOf(c) >= 0) {
+                    regex.append('\\').append(c);
+                    i++;
+                } else {
+                    regex.append(c);
+                    i++;
+                }
+            }
+            regex.append("\\z");
+            return Pattern.compile(regex.toString());
         }
     }
+
+    /**
+     * Hosts allowed to receive the {@code GITHUB_TOKEN} via {@code Authorization}.
+     * GitHub release asset downloads redirect to {@code objects.githubusercontent.com};
+     * the token must never be forwarded to any other host, even across a redirect.
+     */
+    private static final Set<String> GITHUB_TOKEN_ALLOWED_HOSTS =
+            Set.of("api.github.com", "github.com", "objects.githubusercontent.com");
 
     private final String owner;
     private final String repository;
@@ -254,34 +292,19 @@ public class GitHubAssetFetcher implements AssetFetcher {
      */
     private JsonArray fetchReleasesPage(String urlStr, String[] linkHeader, Reporter reporter) {
         try {
-            URL url = new URL(urlStr);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            try {
-                conn.setRequestMethod("GET");
-                conn.setRequestProperty("Accept", "application/vnd.github+json");
-                conn.setRequestProperty("User-Agent", "mcp-ade");
-                String token = System.getenv("GITHUB_TOKEN");
-                if (token != null && !token.isEmpty()) {
-                    conn.setRequestProperty("Authorization", "Bearer " + token);
-                }
-                int responseCode = conn.getResponseCode();
-                if (responseCode != 200) {
-                    throw new RuntimeException("GitHub API returned HTTP " + responseCode);
-                }
-                linkHeader[0] = conn.getHeaderField("Link");
-                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream()))) {
-                    StringBuilder sb = new StringBuilder();
-                    String line;
-                    while ((line = br.readLine()) != null) {
-                        sb.append(line);
-                    }
-                    return JsonParser.parseString(sb.toString()).getAsJsonArray();
-                }
-            } finally {
-                conn.disconnect();
+            Map<String, String> headers = new LinkedHashMap<>();
+            headers.put("Accept", "application/vnd.github+json");
+            headers.put("User-Agent", "mcp-ade");
+            String token = System.getenv("GITHUB_TOKEN");
+            if (token != null && !token.isEmpty()) {
+                headers.put("Authorization", "Bearer " + token);
             }
-        }
-        catch(Exception e) {
+            // The token (if any) is only ever forwarded to GitHub's own hosts, even
+            // if a redirect hop would otherwise point somewhere else.
+            DownloadUtils.TextResult result = DownloadUtils.fetchText(urlStr, headers, GITHUB_TOKEN_ALLOWED_HOSTS);
+            linkHeader[0] = result.header("Link").orElse(null);
+            return JsonParser.parseString(result.body()).getAsJsonArray();
+        } catch (IOException | RuntimeException e) {
             reporter.setText("Error while loading GitHub releases: ", e);
         }
         return null;

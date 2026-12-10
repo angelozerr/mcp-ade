@@ -11,27 +11,7 @@
     <link rel="stylesheet" href="css/admin-mcp.css">
     <link rel="stylesheet" href="css/admin-settings.css">
     <link rel="stylesheet" href="css/diagram.css">
-    <script>
-        (function() {
-            var DARK = 'dark', LIGHT = 'light', KEY = 'admin-theme';
-            var saved = localStorage.getItem(KEY);
-            if (saved) {
-                document.documentElement.setAttribute('data-theme', saved);
-            } else {
-                var os = window.matchMedia('(prefers-color-scheme: light)').matches ? LIGHT : DARK;
-                document.documentElement.setAttribute('data-theme', os);
-                fetch('/api/admin/settings/admin.theme')
-                    .then(function(r) { return r.ok ? r.json() : null; })
-                    .then(function(data) {
-                        if (data && data.value) {
-                            document.documentElement.setAttribute('data-theme', data.value);
-                            localStorage.setItem(KEY, data.value);
-                        }
-                    })
-                    .catch(function() {});
-            }
-        })();
-    </script>
+    <script src="js/theme-init.js"></script>
     <!-- vis.js for network diagrams (local copy for offline support) -->
     <script defer src="js/vis-network.min.js"></script>
 </head>
@@ -154,6 +134,7 @@
         </div>
     </div>
 
+    <script type="module" src="js/admin-auth.js"></script>
     <script type="module" src="js/admin.js"></script>
 </body>
 </html>

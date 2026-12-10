@@ -15,7 +15,6 @@ package org.eclipse.mcp.ade.it;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkiverse.mcp.server.ToolResponse;
-import io.quarkiverse.mcp.server.test.McpAssured;
 import io.quarkus.test.junit.QuarkusTest;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeAll;
@@ -86,7 +85,7 @@ class DapToolsTest {
 
     @Test
     void listDebugAdapters() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("list_debug_adapters", Map.of(
                             "cwd", cwd
@@ -102,7 +101,7 @@ class DapToolsTest {
 
     @Test
     void getDebugTemplates() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("get_debug_templates", Map.of(
                             "debuggerId", "debugpy"
@@ -119,7 +118,7 @@ class DapToolsTest {
 
     @Test
     void getDebugStatistics() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("get_debug_statistics", Map.of(), response -> {
                         assertFalse(response.isError());
@@ -130,7 +129,7 @@ class DapToolsTest {
 
     @Test
     void listDebugSessionsEmpty() {
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("list_debug_sessions", Map.of(), response -> {
                         assertFalse(response.isError());
@@ -159,7 +158,7 @@ class DapToolsTest {
         )));
         startArgs.put("debugMode", true);
 
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("start_debugging", startArgs, response -> {
                         String text = getResponseText(response);
@@ -187,7 +186,7 @@ class DapToolsTest {
                     .until(() -> isSessionInState(sessionId, "PAUSED"));
 
             // 3. Get stack trace — verify we stopped in the script
-            try (var client = McpAssured.newConnectedSseClient()) {
+            try (var client = McpTestClients.newConnectedSseClient()) {
                 client.when()
                         .toolsCall("get_stack_trace", Map.of(
                                 "sessionId", sessionId
@@ -200,7 +199,7 @@ class DapToolsTest {
             }
 
             // 4. Get local variables — x=10, y=20 should be defined
-            try (var client = McpAssured.newConnectedSseClient()) {
+            try (var client = McpTestClients.newConnectedSseClient()) {
                 client.when()
                         .toolsCall("get_local_variables", Map.of(
                                 "sessionId", sessionId
@@ -212,7 +211,7 @@ class DapToolsTest {
             }
 
             // 5. Evaluate expression
-            try (var client = McpAssured.newConnectedSseClient()) {
+            try (var client = McpTestClients.newConnectedSseClient()) {
                 client.when()
                         .toolsCall("evaluate_expression", Map.of(
                                 "sessionId", sessionId,
@@ -226,7 +225,7 @@ class DapToolsTest {
             }
 
             // 6. List threads
-            try (var client = McpAssured.newConnectedSseClient()) {
+            try (var client = McpTestClients.newConnectedSseClient()) {
                 client.when()
                         .toolsCall("list_threads", Map.of(
                                 "sessionId", sessionId
@@ -239,7 +238,7 @@ class DapToolsTest {
             }
 
             // 7. Step over (from line 8 to line 9)
-            try (var client = McpAssured.newConnectedSseClient()) {
+            try (var client = McpTestClients.newConnectedSseClient()) {
                 client.when()
                         .toolsCall("step_over", Map.of(
                                 "sessionId", sessionId
@@ -251,7 +250,7 @@ class DapToolsTest {
             }
 
             // 8. Continue execution — program runs to completion
-            try (var client = McpAssured.newConnectedSseClient()) {
+            try (var client = McpTestClients.newConnectedSseClient()) {
                 client.when()
                         .toolsCall("continue_execution", Map.of(
                                 "sessionId", sessionId
@@ -269,7 +268,7 @@ class DapToolsTest {
                     .until(() -> isSessionInState(sessionId, "TERMINATED"));
 
             // 10. Get console output — should contain "Result: 30"
-            try (var client = McpAssured.newConnectedSseClient()) {
+            try (var client = McpTestClients.newConnectedSseClient()) {
                 client.when()
                         .toolsCall("get_console_output", Map.of(
                                 "sessionId", sessionId
@@ -284,7 +283,7 @@ class DapToolsTest {
 
         } finally {
             // Cleanup: close debug session
-            try (var client = McpAssured.newConnectedSseClient()) {
+            try (var client = McpTestClients.newConnectedSseClient()) {
                 client.when()
                         .toolsCall("close_debug_session", Map.of(
                                 "sessionId", sessionId
@@ -298,7 +297,7 @@ class DapToolsTest {
 
     private boolean isSessionInState(String sessionId, String expectedState) {
         AtomicBoolean found = new AtomicBoolean(false);
-        try (var client = McpAssured.newConnectedSseClient()) {
+        try (var client = McpTestClients.newConnectedSseClient()) {
             client.when()
                     .toolsCall("list_debug_sessions", Map.of(), response -> {
                         String text = getResponseText(response);

@@ -16,6 +16,7 @@ import { renderServerDiagram } from './diagram.js';
 import { LanguageFilter } from './language-filter.js';
 import { registerActions } from './event-delegation.js';
 import { showToast } from './toast.js';
+import { escapeHtml } from './trace-renderer.js';
 
 let selectedAllServer = null; // Track selected server in global Servers tab
 let currentServerTab = 'overview'; // Track current tab: overview, contributions, settings
@@ -26,13 +27,13 @@ function renderLspServerItem(server) {
     const extensionClass = server.isExtension ? 'server-extension' : '';
     const extDisabled = server.extensionEnabled === false;
     const disabledClass = extDisabled ? 'server-disabled-by-extension' : (!server.enabled ? 'server-disabled' : '');
-    const extDisabledTitle = extDisabled ? `Disabled because extension '${server.extensionId}' is disabled` : '';
+    const extDisabledTitle = extDisabled ? `Disabled because extension '${escapeHtml(server.extensionId)}' is disabled` : '';
     const extensionBadge = server.isExtension ? ' <span class="text-secondary font-md">(Extension)</span>' : '';
     const serverIcon = server.isExtension ? '🧩' : '🚀';
     return `
-        <div class="server-item ${isActive} ${extensionClass} ${disabledClass}" data-action="showServerDetails" data-server-id="${server.id}"${extDisabledTitle ? ` title="${extDisabledTitle}"` : ''}>
+        <div class="server-item ${isActive} ${extensionClass} ${disabledClass}" data-action="showServerDetails" data-server-id="${escapeHtml(server.id)}"${extDisabledTitle ? ` title="${extDisabledTitle}"` : ''}>
             ${renderServerNameHeader(server, { icon: serverIcon, nameExtra: extensionBadge, toggleAction: 'toggleLspServerEnabled' })}
-            <div class="server-id">${server.id}</div>
+            <div class="server-id">${escapeHtml(server.id)}</div>
         </div>
     `;
 }
@@ -131,8 +132,8 @@ function renderServerDetailsHTML(serverId, details) {
         <div class="console-header">
             <div class="console-title">
                 <span class="server-source-icon">${serverIcon}</span>
-                ${details.name || details.id}
-                <span class="console-install-badge" data-server-id="${details.id}">${getInstallStatusBadge(details)}</span>
+                ${escapeHtml(details.name || details.id)}
+                <span class="console-install-badge" data-server-id="${escapeHtml(details.id)}">${getInstallStatusBadge(details)}</span>
             </div>
             <div class="console-tabs">
                 <button class="tab-button ${currentServerTab === 'overview' ? 'active' : ''}" data-action="switchServerTab" data-tab="overview">Overview</button>
@@ -176,7 +177,7 @@ function buildServerSummaryHTML(details) {
 
         <div class="detail-row">
             <span class="detail-label">Server ID:</span>
-            <span class="detail-value"><code>${details.id}</code></span>
+            <span class="detail-value"><code>${escapeHtml(details.id)}</code></span>
         </div>
 
         <div class="mb-lg">
@@ -190,10 +191,10 @@ function buildServerDetailHTML(details) {
     let commandHTML;
     if (details.command) {
         if (typeof details.command === 'string') {
-            commandHTML = `<code>${details.command}</code>`;
+            commandHTML = `<code>${escapeHtml(details.command)}</code>`;
         } else {
             commandHTML = Object.entries(details.command).map(([os, cmd]) =>
-                `<div class="mb-xs"><strong>${os}:</strong> <code>${cmd}</code></div>`
+                `<div class="mb-xs"><strong>${escapeHtml(os)}:</strong> <code>${escapeHtml(cmd)}</code></div>`
             ).join('');
         }
     } else if (details.hasInstaller) {
@@ -206,14 +207,14 @@ function buildServerDetailHTML(details) {
         ${details.description ? `
         <div class="detail-row">
             <span class="detail-label">Description:</span>
-            <span class="detail-value">${details.description}</span>
+            <span class="detail-value">${escapeHtml(details.description)}</span>
         </div>
         ` : ''}
 
         ${details.url ? `
         <div class="detail-row">
             <span class="detail-label">URL:</span>
-            <span class="detail-value"><a href="${details.url}" target="_blank" class="link-accent">${details.url}</a></span>
+            <span class="detail-value"><a href="${escapeHtml(details.url)}" target="_blank" class="link-accent">${escapeHtml(details.url)}</a></span>
         </div>
         ` : ''}
 
@@ -225,7 +226,7 @@ function buildServerDetailHTML(details) {
         ${details.args && details.args.length > 0 ? `
         <div class="detail-row">
             <span class="detail-label">Arguments:</span>
-            <span class="detail-value">${details.args.map(arg => `<code>${arg}</code>`).join(' ')}</span>
+            <span class="detail-value">${details.args.map(arg => `<code>${escapeHtml(arg)}</code>`).join(' ')}</span>
         </div>
         ` : ''}
 
@@ -236,7 +237,7 @@ function buildServerDetailHTML(details) {
         ${details.installDir ? `
         <div class="detail-row">
             <span class="detail-label">Install Path:</span>
-            <span class="detail-value"><code>${details.installDir}</code></span>
+            <span class="detail-value"><code>${escapeHtml(details.installDir)}</code></span>
         </div>
         ` : ''}
 
@@ -263,7 +264,7 @@ function updateServerSetting(serverId, settingKey, value) {
         return;
     }
     const persistKey = `lsp.${serverId}.settings.${settingKey}`;
-    fetch(`/api/admin/settings/${persistKey}`, {
+    window.mcpAdeAuth.fetch(`/api/admin/settings/${persistKey}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ value: value })
@@ -289,7 +290,7 @@ async function refreshContributionsTab() {
 
     const contributionsPanel = document.querySelector('#server-contributions-tab .details-panel');
     try {
-        const response = await fetch(`/api/admin/lsp/configs/${serverId}/contributions`);
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/lsp/configs/${serverId}/contributions`);
         const data = await response.json();
 
         if (contributionsPanel) {

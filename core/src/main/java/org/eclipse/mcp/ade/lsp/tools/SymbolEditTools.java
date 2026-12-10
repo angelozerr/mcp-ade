@@ -76,7 +76,7 @@ public class SymbolEditTools {
                             ensureTrailingNewline(body));
                     List<TextEdit> edits = List.of(edit);
                     if (doApply) {
-                        TextEditApplier.applyTextEdits(uri, edits);
+                        TextEditApplier.applyTextEdits(cwd, uri, edits);
                     }
                     return LspJsonFormatter.toJson(LspJsonFormatter.textEditsResult(edits, doApply));
                 });
@@ -104,7 +104,7 @@ public class SymbolEditTools {
                             ensureTrailingNewline(body));
                     List<TextEdit> edits = List.of(edit);
                     if (doApply) {
-                        TextEditApplier.applyTextEdits(uri, edits);
+                        TextEditApplier.applyTextEdits(cwd, uri, edits);
                     }
                     return LspJsonFormatter.toJson(LspJsonFormatter.textEditsResult(edits, doApply));
                 });
@@ -130,7 +130,7 @@ public class SymbolEditTools {
                     TextEdit edit = new TextEdit(range, body);
                     List<TextEdit> edits = List.of(edit);
                     if (doApply) {
-                        TextEditApplier.applyTextEdits(uri, edits);
+                        TextEditApplier.applyTextEdits(cwd, uri, edits);
                     }
                     return LspJsonFormatter.toJson(LspJsonFormatter.textEditsResult(edits, doApply));
                 });

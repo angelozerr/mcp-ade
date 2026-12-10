@@ -6,6 +6,16 @@
  */
 
 import { showToast } from './toast.js';
+import { escapeHtml } from './trace-renderer.js';
+
+/**
+ * Serializes a map of data-attribute values into an HTML attribute string,
+ * escaping every value (attribute keys are always fixed, developer-supplied
+ * strings from call sites, never attacker-controlled).
+ */
+function buildDataAttrs(dataAttrs) {
+    return Object.entries(dataAttrs || {}).map(([k, v]) => `data-${k}="${escapeHtml(v)}"`).join(' ');
+}
 
 const FILTER_THRESHOLD = 5;
 
@@ -32,7 +42,7 @@ export function renderSettingsPanel(opts) {
         <div class="tool-group settings-panel-group">
             <div class="tool-group-header" data-action="toggleToolGroup">
                 <span class="tool-group-toggle">▼</span>
-                <span class="tool-group-name">${title}</span>
+                <span class="tool-group-name">${escapeHtml(title)}</span>
                 <span class="tool-group-count">${count}</span>
             </div>
             <div class="tool-group-body" ${listId ? `id="${listId}"` : ''}>
@@ -58,7 +68,7 @@ export function renderSettingSourceHint(source) {
  */
 export function renderSettingResetButton(source, resetAction, dataAttrs) {
     if (source !== 'WORKSPACE' || !resetAction) return '';
-    const attrs = Object.entries(dataAttrs).map(([k, v]) => `data-${k}="${v}"`).join(' ');
+    const attrs = buildDataAttrs(dataAttrs);
     return `<button class="editor-btn setting-reset-btn" data-action="${resetAction}" ${attrs} title="Reset to application value">reset</button>`;
 }
 
@@ -76,14 +86,14 @@ export function renderSettingSourceRow(source, resetAction, dataAttrs) {
  */
 export function renderToggleSetting(opts) {
     const { label, description, value, source, toggleAction, resetAction, dataAttrs, statusHtml } = opts;
-    const attrs = Object.entries(dataAttrs).map(([k, v]) => `data-${k}="${v}"`).join(' ');
+    const attrs = buildDataAttrs(dataAttrs);
     const sourceRow = source ? renderSettingSourceRow(source, resetAction, dataAttrs) : '';
 
     return `
         <div class="setting-item">
             <div class="setting-item-info">
-                <div class="setting-item-label">${label}</div>
-                <div class="setting-item-description">${description}</div>
+                <div class="setting-item-label">${escapeHtml(label)}</div>
+                <div class="setting-item-description">${escapeHtml(description)}</div>
                 ${sourceRow}
             </div>
             <div class="setting-item-control">
@@ -101,7 +111,7 @@ export function renderToggleSetting(opts) {
  * Render a server setting item based on its type (enum, boolean, string) with source info.
  */
 export function renderServerSetting(setting, changeAction, resetAction, dataAttrs) {
-    const attrs = Object.entries(dataAttrs).map(([k, v]) => `data-${k}="${v}"`).join(' ');
+    const attrs = buildDataAttrs(dataAttrs);
     const sourceRow = setting.source ? renderSettingSourceRow(setting.source, resetAction, { ...dataAttrs, key: setting.key }) : '';
     const requiredBadge = setting.required ? '<span class="setting-required-badge">required</span>' : '';
 
@@ -112,23 +122,23 @@ export function renderServerSetting(setting, changeAction, resetAction, dataAttr
         const options = setting.enumValues.map((v, i) => {
             const label = (setting.enumDescriptions && setting.enumDescriptions[i]) ? setting.enumDescriptions[i] : v;
             const selected = v === currentValue ? 'selected' : '';
-            return `<option value="${v}" ${selected}>${label}</option>`;
+            return `<option value="${escapeHtml(v)}" ${selected}>${escapeHtml(label)}</option>`;
         }).join('');
-        controlHTML = `<select class="select-field settings-input" data-action="${changeAction}" data-setting-key="${setting.key}" ${attrs}>
+        controlHTML = `<select class="select-field settings-input" data-action="${changeAction}" data-setting-key="${escapeHtml(setting.key)}" ${attrs}>
                            ${options}
                        </select>`;
     } else if (setting.type === 'boolean') {
         controlHTML = renderToggleControl(currentValue === 'true' || currentValue === true, changeAction, setting.key, attrs);
     } else {
-        controlHTML = `<input type="text" class="input-field settings-input" value="${currentValue}"
-                              data-action="${changeAction}" data-setting-key="${setting.key}" ${attrs}>`;
+        controlHTML = `<input type="text" class="input-field settings-input" value="${escapeHtml(currentValue)}"
+                              data-action="${changeAction}" data-setting-key="${escapeHtml(setting.key)}" ${attrs}>`;
     }
 
     return `
         <div class="setting-item${setting.required ? ' setting-item-required' : ''}">
             <div class="setting-item-info">
-                <div class="setting-item-label">${setting.title || setting.key} ${requiredBadge}</div>
-                ${setting.description ? `<div class="setting-item-description">${setting.description}</div>` : ''}
+                <div class="setting-item-label">${escapeHtml(setting.title || setting.key)} ${requiredBadge}</div>
+                ${setting.description ? `<div class="setting-item-description">${escapeHtml(setting.description)}</div>` : ''}
                 ${sourceRow}
             </div>
             <div class="setting-item-control">
@@ -140,7 +150,7 @@ export function renderServerSetting(setting, changeAction, resetAction, dataAttr
 
 function renderToggleControl(checked, action, settingKey, attrs) {
     return `<label class="toggle-switch" data-stop-propagation>
-                <input type="checkbox" ${checked ? 'checked' : ''} data-action="${action}" data-setting-key="${settingKey}" ${attrs}>
+                <input type="checkbox" ${checked ? 'checked' : ''} data-action="${action}" data-setting-key="${escapeHtml(settingKey)}" ${attrs}>
                 <span class="toggle-slider"></span>
             </label>`;
 }
@@ -150,16 +160,16 @@ function renderToggleControl(checked, action, settingKey, attrs) {
  */
 export function renderActionItem(opts) {
     const { label, description, buttonLabel, buttonAction, dataAttrs, buttonClass } = opts;
-    const attrs = Object.entries(dataAttrs || {}).map(([k, v]) => `data-${k}="${v}"`).join(' ');
+    const attrs = buildDataAttrs(dataAttrs);
 
     return `
         <div class="setting-item">
             <div class="setting-item-info">
-                <div class="setting-item-label">${label}</div>
-                <div class="setting-item-description">${description}</div>
+                <div class="setting-item-label">${escapeHtml(label)}</div>
+                <div class="setting-item-description">${escapeHtml(description)}</div>
             </div>
             <div class="setting-item-control">
-                <button class="editor-btn ${buttonClass || ''}" data-action="${buttonAction}" ${attrs} style="white-space:nowrap">${buttonLabel}</button>
+                <button class="editor-btn ${buttonClass || ''}" data-action="${buttonAction}" ${attrs} style="white-space:nowrap">${escapeHtml(buttonLabel)}</button>
             </div>
         </div>
     `;
@@ -197,7 +207,7 @@ export function filterSettingItems(listId, countId, query) {
  */
 export async function resetWorkspaceSetting(uri, key) {
     try {
-        const response = await fetch(`/api/admin/workspaces/${encodeURIComponent(uri)}/settings/${encodeURIComponent(key)}`, {
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(uri)}/settings/${encodeURIComponent(key)}`, {
             method: 'DELETE'
         });
         if (response.ok) {
@@ -217,7 +227,7 @@ export async function resetWorkspaceSetting(uri, key) {
  */
 export async function setWorkspaceSetting(uri, key, value) {
     try {
-        const response = await fetch(`/api/admin/workspaces/${encodeURIComponent(uri)}/settings/${encodeURIComponent(key)}`, {
+        const response = await window.mcpAdeAuth.fetch(`/api/admin/workspaces/${encodeURIComponent(uri)}/settings/${encodeURIComponent(key)}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ value })
