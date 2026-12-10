@@ -1,21 +1,24 @@
 {
-  "id": "jdk",
-  "name": "Java Development Kit (JDK)",
+  "id": "jdk25",
+  "name": "JDK 25",
   "description": "Java runtime required by Java-based language servers",
   "url": "https://adoptium.net",
+  "family": "jdk",
+  "familyName": "JDK",
+  "version": 25,
   "check": {
-    "exec": {
-      "name": "Check if Java is available",
-      "command": {
-        "windows": "where java",
-        "default": "which java"
-      },
+    "versionCheck": {
+      "name": "Check if Java 25+ is available",
+      "command": "java",
+      "versionArgs": "-version",
+      "versionRegex": "\"(\\d+)",
+      "minVersion": 25,
       "timeout": 5000
     }
   },
   "run": {
     "download": {
-      "name": "Download Eclipse Temurin JDK",
+      "name": "Download Eclipse Temurin JDK 25",
       "github": {
         "owner": "adoptium",
         "repository": "temurin25-binaries",

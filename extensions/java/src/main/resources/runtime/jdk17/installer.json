@@ -1,0 +1,54 @@
+{
+  "id": "jdk17",
+  "name": "JDK 17",
+  "description": "Java runtime required by Java-based language servers",
+  "url": "https://adoptium.net",
+  "family": "jdk",
+  "familyName": "JDK",
+  "version": 17,
+  "check": {
+    "versionCheck": {
+      "name": "Check if Java 17+ is available",
+      "command": "java",
+      "versionArgs": "-version",
+      "versionRegex": "\"(\\d+)",
+      "minVersion": 17,
+      "timeout": 5000
+    }
+  },
+  "run": {
+    "download": {
+      "name": "Download Eclipse Temurin JDK 17",
+      "github": {
+        "owner": "adoptium",
+        "repository": "temurin17-binaries",
+        "prerelease": false,
+        "asset": {
+          "windows": {
+            "x86_64": "OpenJDK17U-jdk_x64_windows_hotspot_*.zip"
+          },
+          "unix": {
+            "x86_64": "OpenJDK17U-jdk_x64_linux_hotspot_*.tar.gz",
+            "arm64": "OpenJDK17U-jdk_aarch64_linux_hotspot_*.tar.gz"
+          },
+          "mac": {
+            "x86_64": "OpenJDK17U-jdk_x64_mac_hotspot_*.tar.gz",
+            "arm64": "OpenJDK17U-jdk_aarch64_mac_hotspot_*.tar.gz"
+          }
+        }
+      },
+      "output": {
+        "stripRootDir": true
+      },
+      "onSuccess": {
+        "configureServer": {
+          "name": "Configure JDK",
+          "command": {
+            "windows": "${serverDist}/bin/java.exe",
+            "default": "${serverDist}/bin/java"
+          }
+        }
+      }
+    }
+  }
+}

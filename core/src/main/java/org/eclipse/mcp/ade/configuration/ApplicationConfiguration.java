@@ -290,6 +290,26 @@ public class ApplicationConfiguration extends AbstractConfiguration {
         super.setDapTraceLevel(serverId, level);
     }
 
+    // ========== GitHub API token ==========
+
+    /**
+     * Personal access token used to authenticate GitHub API requests (releases lookup
+     * for GitHub-based installers), raising the rate limit from 60/hour (unauthenticated)
+     * to 5000/hour. Falls back to the {@code GITHUB_TOKEN} environment variable when unset.
+     */
+    public String getGithubToken() {
+        String configured = getString("github.token");
+        if (configured != null && !configured.isBlank()) {
+            return configured;
+        }
+        String env = System.getenv("GITHUB_TOKEN");
+        return env != null && !env.isBlank() ? env : null;
+    }
+
+    public void setGithubToken(String token) {
+        set("github.token", token);
+    }
+
     // ========== Runtime source ==========
 
     public RuntimeSource getRuntimeSource(String runtimeId) {

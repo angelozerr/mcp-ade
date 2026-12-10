@@ -23,11 +23,14 @@ All installed files (binaries, libraries, modules) go into `${serverDist}` (`${s
 |---|---|---|
 | `id` | string | Unique identifier for the installer |
 | `name` | string | Display name |
-| `runtime` | string | Optional runtime dependency (e.g. `"nodejs"`, `"jdk"`) — installed before the server |
+| `runtime` | string | Optional runtime dependency (e.g. `"nodejs"`, `"jdk25"`) — installed before the server |
 | `properties` | object | Custom variables available via `${key}` in all tasks |
 | `check` | task | Task to verify if already installed (runs first) |
 | `run` | task | Task to perform the installation (runs if check fails) |
 | `env` | object | Environment variables to set for the runtime (e.g. `GOROOT`, `DOTNET_ROOT`) |
+| `family` | string | Runtime-only: groups several versioned runtime ids (e.g. `jdk17`/`jdk21`/`jdk25`) under one entry with a version picker in the admin Runtimes UI, instead of one row each |
+| `familyName` | string | Runtime-only: display name for the group (e.g. `"JDK"`) |
+| `version` | integer | Runtime-only: the version this entry represents within its `family` (e.g. `25`) |
 
 ## Installation Patterns
 
@@ -41,7 +44,7 @@ Different servers use different installation strategies:
 | [dotnet tool](#exec) | Install via `dotnet tool install` | [fsautocomplete](../extensions/dotnet/src/main/resources/lsp/fsautocomplete/installer.json), [roslyn](../extensions/dotnet/src/main/resources/lsp/roslyn/installer.json) |
 | [Resource copy](#copy) | Copy a bundled JAR from classpath | [jakarta](../extensions/jakarta/src/main/resources/lsp/jakarta/installer.json), [microprofile](../extensions/microprofile/src/main/resources/lsp/microprofile/installer.json) |
 | [Multi-download](#download) | Multiple chained downloads | [quarkus](../extensions/quarkus/src/main/resources/lsp/quarkus/installer.json), [qute](../extensions/quarkus/src/main/resources/lsp/qute/installer.json) |
-| [Runtime download](#download) | Download a runtime (JDK, Node.js, etc.) | [jdk](../extensions/java/src/main/resources/runtime/jdk/installer.json), [nodejs](../extensions/javascript/src/main/resources/runtime/nodejs/installer.json), [go](../extensions/go/src/main/resources/runtime/go/installer.json) |
+| [Runtime download](#download) | Download a runtime (JDK, Node.js, etc.) | [jdk25](../extensions/java/src/main/resources/runtime/jdk25/installer.json), [nodejs](../extensions/javascript/src/main/resources/runtime/nodejs/installer.json), [go](../extensions/go/src/main/resources/runtime/go/installer.json) |
 | [System check only](#exec) | Verify system install, no auto-download | [gopls](../extensions/go/src/main/resources/lsp/gopls/installer.json), [ocaml-lsp](../extensions/ocaml/src/main/resources/lsp/ocaml-lsp/installer.json) |
 | [VS Code extension fallback](#task-chaining) | Use VS Code extension, fallback to download | [intellij-server](../extensions/intellij/src/main/resources/lsp/intellij-server/installer.json) |
 
@@ -122,6 +125,34 @@ Downloads and extracts an archive. The extraction destination is always `${serve
   }
 }
 ```
+
+### versionCheck
+
+Checks that a command on PATH satisfies a minimum version. Used as a `check` task
+for runtimes that require a specific minimum version (e.g. a JDK major version) —
+unlike `exec`, which only verifies that a command runs successfully regardless of
+its version.
+
+```json
+{
+  "versionCheck": {
+    "name": "Check if Java 25+ is available",
+    "command": "java",
+    "versionArgs": "-version",
+    "versionRegex": "\"(\\d+)",
+    "minVersion": 25,
+    "timeout": 5000
+  }
+}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `command` | string | Binary name to resolve on PATH (e.g. `java`) |
+| `versionArgs` | string | Arguments passed to the command to print its version (e.g. `-version`) |
+| `versionRegex` | string | Regex applied to the combined stdout/stderr output; the first capturing group is parsed as the version number |
+| `minVersion` | integer | Minimum acceptable version (inclusive) |
+| `timeout` | integer | Timeout in milliseconds for the version command |
 
 ### exec
 
@@ -387,34 +418,39 @@ See [variables.md](variables.md) for the complete variable reference. Key variab
 
 ### Runtime (JDK)
 
+The JDK runtime is split into one directory per major version — `runtime/jdk17`,
+`runtime/jdk21`, `runtime/jdk25` — each registered as its own runtime id (`jdk17`,
+`jdk21`, `jdk25`), installed to its own directory, and each with its own AUTO/SYSTEM/
+EMBEDDED source mode. A `server.json` picks the exact version it needs via
+`"runtime": "jdk25"`. The `versionCheck` task (see above) ensures AUTO mode only
+accepts a system `java` that actually satisfies the required major version, falling
+back to the embedded JDK otherwise.
+
 ```json
 {
-  "id": "jdk",
-  "name": "JDK",
+  "id": "jdk25",
+  "name": "Java Development Kit 25 (JDK)",
   "url": "https://adoptium.net",
   "check": {
-    "exec": {
-      "name": "Check if Java is available",
-      "command": {
-        "windows": "where java",
-        "default": "which java"
-      }
+    "versionCheck": {
+      "name": "Check if Java 25+ is available",
+      "command": "java",
+      "versionArgs": "-version",
+      "versionRegex": "\"(\\d+)",
+      "minVersion": 25,
+      "timeout": 5000
     }
   },
   "run": {
     "download": {
-      "name": "Download JDK",
+      "name": "Download Eclipse Temurin JDK 25",
       "github": {
         "owner": "adoptium",
-        "repository": "temurin21-binaries",
-        "asset": { "windows": "jdk_x64_windows*.zip", "unix": "jdk_x64_linux*.tar.gz" }
+        "repository": "temurin25-binaries",
+        "asset": { "windows": "OpenJDK25U-jdk_x64_windows_hotspot_*.zip", "unix": "OpenJDK25U-jdk_x64_linux_hotspot_*.tar.gz" }
       },
       "output": {
-        "stripRootDir": true,
-        "file": {
-          "name": { "windows": "bin/java.exe", "default": "bin/java" },
-          "executable": true
-        }
+        "stripRootDir": true
       },
       "onSuccess": {
         "configureServer": {

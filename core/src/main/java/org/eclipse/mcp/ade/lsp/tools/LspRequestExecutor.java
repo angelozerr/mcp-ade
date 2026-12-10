@@ -183,7 +183,7 @@ public class LspRequestExecutor {
                         return ToolResponse.success(formatted);
                     } catch (Exception e) {
                         operationContext.fail(ToolException.resolveErrorMessage(e));
-                        throw e;
+                        return ToolException.rethrow(e);
                     }
                 }, true)
                 .create();

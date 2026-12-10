@@ -33,7 +33,7 @@ Diagnostics, code navigation, refactoring, code generation, debugging with break
 - **Both LSP and DAP**: Full language server support (diagnostics, navigation, refactoring) and debug adapter support (breakpoints, stepping, variables)
 - **Server collaboration**: LSP and DAP servers can communicate with each other (e.g., MicroProfile LS leverages JDT.LS for Java type resolution). See [Bind Mechanism](docs/bind-mechanism.md)
 - **Auto-installation**: Language servers, debug adapters, and their runtimes are automatically downloaded and installed on first use. Runtimes (JDK, Node.js, Julia) are shared across all dependent servers — installed once, used by many
-- **Runtime management**: First-class runtime concept — servers declare their runtime dependency in `server.json` (`"runtime": "jdk"`). Auto-installable runtimes (JDK, Node.js, Julia) are downloaded from GitHub releases; check-only runtimes (Go, Python, Ruby, .NET, etc.) are detected on the system with clear messages guiding manual installation. The admin console has a dedicated **Runtimes** tab showing status and dependent servers
+- **Runtime management**: First-class runtime concept — servers declare their runtime dependency in `server.json` (`"runtime": "jdk25"`). Runtimes can be version-specific (e.g. `jdk17`/`jdk21`/`jdk25` installed side by side). Auto-installable runtimes (JDK, Node.js, Julia) are downloaded from GitHub releases; check-only runtimes (Go, Python, Ruby, .NET, etc.) are detected on the system with clear messages guiding manual installation. The admin console has a dedicated **Runtimes** tab showing status and dependent servers
 - **Declarative extensions**: Each server is defined by two JSON files (`server.json` + `installer.json`) — no code required. For advanced cases (e.g., JDT.LS), Java code can be used via SPI
 - **Extensible via classpath or bundles**: Contribute extensions as Maven modules on the classpath, or add them at runtime via MCP tools and admin UI
 - **IDE settings support**: Loads `.vscode/settings.json` and `.bob/settings.json` to send as LSP `workspace/configuration`, so language servers receive the same settings as in your IDE
@@ -481,7 +481,7 @@ mcp-lsp/
 │   │   └── src/main/resources/
 │   │       ├── lsp/jdtls/       # LSP server descriptor + installer
 │   │       ├── dap/java-debug/  # DAP server descriptor + installer
-│   │       └── runtime/jdk/     # Runtime descriptor (auto-installable)
+│   │       └── runtime/jdk25/   # Runtime descriptor (auto-installable; jdk17/jdk21 siblings also available)
 │   ├── javascript/              # JavaScript/TypeScript (ts-language-server + vscode-js-debug)
 │   ├── python/                  # Python (Pyright + debugpy)
 │   ├── go/                      # Go (gopls + go-delve)

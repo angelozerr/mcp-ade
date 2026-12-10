@@ -66,9 +66,12 @@ public class DownloadTask extends InstallerTask {
     @Override
     protected boolean run(InstallerContext context) {
         // Get download URL (try asset fetcher first, fallback to direct URL)
-        String resolvedUrl = getDownloadUrl(context);
+        AssetFetcherReporter reporter = new AssetFetcherReporter(context);
+        String resolvedUrl = getDownloadUrl(context, reporter);
         if (resolvedUrl == null) {
-            throw new IllegalStateException("No download URL available for '" + getName() + "'");
+            String reason = reporter.getLastMessage();
+            throw new IllegalStateException("No download URL available for '" + getName() + "'"
+                    + (reason != null ? ": " + reason : ""));
         }
 
         String resolvedOutputDir = context.getConfig().getServerDist().toString();
@@ -214,10 +217,8 @@ public class DownloadTask extends InstallerTask {
     /**
      * Get download URL - try asset fetcher (GitHub/Maven) first, then fallback to direct URL.
      */
-    private String getDownloadUrl(InstallerContext context) {
+    private String getDownloadUrl(InstallerContext context, AssetFetcherReporter reporter) {
         if (assetFetcherInfo != null) {
-            AssetFetcherReporter reporter = new AssetFetcherReporter(context);
-
             String fetchedUrl = assetFetcherInfo.assetFetcher().getDownloadUrl(
                 assetFetcherInfo.releaseMatcher(),
                 assetFetcherInfo.assetMatcher(),
@@ -379,26 +380,44 @@ public class DownloadTask extends InstallerTask {
     /**
      * Reporter implementation for AssetFetcher that logs to InstallerContext traces.
      */
+    /**
+     * Reports asset-fetcher progress (e.g. "Loading GitHub releases...") both to the trace
+     * log and to the live progress/task status, and remembers the last message so a failed
+     * fetch can explain why (e.g. "no asset matched" vs. a network/API error) instead of just
+     * "No download URL available".
+     */
     private static class AssetFetcherReporter implements AssetFetcher.Reporter {
         private final InstallerContext context;
+        private volatile String lastMessage;
 
         public AssetFetcherReporter(InstallerContext context) {
             this.context = context;
         }
 
+        public String getLastMessage() {
+            return lastMessage;
+        }
+
         @Override
         public void setText(String text) {
+            lastMessage = text;
             context.traceInfo(text);
+            context.getProgress().reportProgress(text);
         }
 
         @Override
         public void setText(String text, Exception e) {
-            context.traceError(text + ": " + e.getMessage());
+            String combined = text + ": " + e.getMessage();
+            lastMessage = combined;
+            context.traceError(combined);
+            context.getProgress().reportProgress(combined);
         }
 
         @Override
         public void setUpdateText(String text) {
+            lastMessage = text;
             context.traceUpdate(text);
+            context.getProgress().reportProgress(text);
         }
     }
 }

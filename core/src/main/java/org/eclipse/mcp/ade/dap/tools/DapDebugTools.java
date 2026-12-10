@@ -21,7 +21,6 @@ import org.eclipse.mcp.ade.dap.server.DapServerResolver;
 import org.eclipse.mcp.ade.dap.session.DapSession;
 import org.eclipse.mcp.ade.operation.OperationActor;
 import org.eclipse.mcp.ade.dap.session.DapSessionManager;
-import org.eclipse.mcp.ade.installer.InstallationStatus;
 import org.eclipse.mcp.ade.operation.OperationContext;
 import org.eclipse.mcp.ade.operation.OperationEntry;
 import org.eclipse.mcp.ade.operation.OperationTracker;
@@ -380,44 +379,32 @@ public class DapDebugTools {
 
         // If the client supports MCP tasks and the debug adapter (or its runtime) still needs
         // to be installed, run as a task so the AI agent is not blocked for minutes.
-        if (tasks != null && tasks.isSupported() && needsSetup(debuggerId)) {
+        if (tasks != null && tasks.isSupported() && serverResolver.needsSetup(debuggerId)) {
             throw tasks.newTask()
                     .setPollInterval(Duration.ofSeconds(5))
                     .setTtl(Duration.ofHours(1))
                     .setStatusMessage("Installing " + debuggerId)
                     .setHandler(task -> {
                         ProgressMonitor taskMonitor = new TaskProgressMonitor(task);
-                        Map<String, Object> result = startDebugging(debuggerId, cwd, configuration, breakpoints,
-                                sessionName, debugMode, taskMonitor).join();
-                        return ToolResponse.structuredSuccess(result);
+                        try {
+                            Map<String, Object> result = startDebugging(debuggerId, cwd, configuration, breakpoints,
+                                    sessionName, debugMode, taskMonitor).join();
+                            return ToolResponse.structuredSuccess(result);
+                        } catch (Exception e) {
+                            return ToolException.rethrow(e);
+                        }
                     }, true)
                     .create();
         }
 
         ProgressMonitor progressMonitor = progressMonitorManager.createProgressMonitor(
                 progress, cancellation, ProgressContext.forOperation("start_debugging", "Start debugging"));
-        return startDebugging(debuggerId, cwd, configuration, breakpoints,
-                sessionName, debugMode, progressMonitor).join();
-    }
-
-    /**
-     * Returns true if the debug adapter or its runtime is not yet installed, meaning
-     * {@link #startDebugging} may take a while (download + extract) before it can launch.
-     */
-    private boolean needsSetup(String debuggerId) {
-        DapServerConfig dapConfig = serverResolver.getEnabledDapConfig(debuggerId);
-        if (dapConfig == null) {
-            return false;
+        try {
+            return startDebugging(debuggerId, cwd, configuration, breakpoints,
+                    sessionName, debugMode, progressMonitor).join();
+        } catch (Exception e) {
+            return ToolException.rethrow(e);
         }
-        var runtimeConfig = dapConfig.getRuntimeConfig();
-        if (runtimeConfig != null && !isInstalled(runtimeConfig.getStatus())) {
-            return true;
-        }
-        return !isInstalled(dapConfig.getStatus());
-    }
-
-    private static boolean isInstalled(InstallationStatus status) {
-        return status == InstallationStatus.INSTALLED || status == InstallationStatus.ALREADY_INSTALLED;
     }
 
     public CompletableFuture<Map<String, Object>> startDebugging(

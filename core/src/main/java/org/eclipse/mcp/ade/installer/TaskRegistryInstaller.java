@@ -355,6 +355,16 @@ public class TaskRegistryInstaller implements ServerInstaller {
             return null;
         }
         JsonObject checkObj = checkElement.getAsJsonObject();
+
+        if (checkObj.has("versionCheck")) {
+            JsonElement versionCheckElement = checkObj.get("versionCheck");
+            if (versionCheckElement.isJsonObject()) {
+                // The command is already the bare binary name (e.g. "java"), no tokenization needed.
+                String command = OSUtils.getStringFromOs(versionCheckElement.getAsJsonObject(), "command");
+                return (command == null || command.isEmpty()) ? null : command;
+            }
+        }
+
         if (!checkObj.has("exec")) {
             return null;
         }

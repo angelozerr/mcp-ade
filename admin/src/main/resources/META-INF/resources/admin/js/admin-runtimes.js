@@ -5,7 +5,7 @@
  */
 
 import { state, updateSearchBoxVisibility, ensureRuntimeConfigs, ensureRuntimeConfigDetail } from './shared-state.js';
-import { getRuntimeStatusInfo, renderLoadingPlaceholder, renderServerLink, renderExtensionLink, selectListItem,
+import { getRuntimeStatusInfo, renderLoadingPlaceholder, renderServerLink, renderExtensionLink, renderBadge,
     buildInstallerControlsHTML, getInstallStatusBadge, updateInstallBadgeInList,
     buildInstallOutputHTML, runServerInstaller, restoreInstallOutput } from './shared-ui.js';
 import { registerActions } from './event-delegation.js';
@@ -30,26 +30,89 @@ function getSourceIcon(runtime) {
     return `<span class="source-icon" title="Provided by embedded runtime">📦</span>`;
 }
 
-function renderRuntimeItem(runtime) {
-    const isActive = selectedRuntime === runtime.id ? 'active' : '';
-    const dependentCount = runtime.dependentServerCount ?? countDependents(runtime.dependentServers);
-    const sourceIcon = getSourceIcon(runtime);
-    const installBadge = getInstallStatusBadge(runtime);
+/**
+ * Groups runtimes sharing the same `family` (e.g. jdk17/jdk21/jdk25 -> "jdk") into a
+ * single entry with a version picker, instead of one list row per version. Runtimes
+ * without a `family` form their own singleton group, unchanged from before.
+ */
+function groupRuntimes(runtimes) {
+    const groups = new Map();
+    for (const rt of runtimes) {
+        const key = rt.family || rt.id;
+        if (!groups.has(key)) {
+            groups.set(key, { key, familyName: rt.familyName || rt.name, members: [] });
+        }
+        groups.get(key).members.push(rt);
+    }
+    for (const group of groups.values()) {
+        group.members.sort((a, b) => (b.version ?? 0) - (a.version ?? 0));
+    }
+    return Array.from(groups.values()).sort((a, b) => a.familyName.localeCompare(b.familyName));
+}
+
+function findGroup(groups, runtimeId) {
+    return groups.find(g => g.members.some(m => m.id === runtimeId));
+}
+
+/**
+ * Picks which group member to show as the group's representative in the list:
+ * the currently selected one if it belongs to this group, else the first installed
+ * one, else the highest version.
+ */
+function pickRepresentative(group) {
+    if (selectedRuntime) {
+        const current = group.members.find(m => m.id === selectedRuntime);
+        if (current) return current;
+    }
+    const installed = group.members.find(m => isInstalled(m));
+    return installed || group.members[0];
+}
+
+function isInstalled(runtime) {
+    return runtime.status === 'INSTALLED' || runtime.status === 'ALREADY_INSTALLED';
+}
+
+function renderVersionChips(group) {
+    if (group.members.length <= 1) return '';
     return `
-        <div class="server-item ${isActive}" data-action="showRuntimeDetails" data-runtime-id="${escapeHtml(runtime.id)}">
+        <div class="d-flex gap-xs flex-wrap mt-xs">
+            ${group.members.map(m => renderBadge(isInstalled(m) ? 'running' : 'stopped',
+                m.version != null ? `${m.version}` : m.name, { compact: true })).join('')}
+        </div>
+    `;
+}
+
+function renderRuntimeGroupItem(group) {
+    const rep = pickRepresentative(group);
+    const isActive = group.members.some(m => m.id === selectedRuntime) ? 'active' : '';
+    const dependentCount = group.members.reduce(
+        (sum, m) => sum + (m.dependentServerCount ?? countDependents(m.dependentServers)), 0);
+    const sourceIcon = getSourceIcon(rep);
+    const installBadge = getInstallStatusBadge(rep);
+    return `
+        <div class="server-item ${isActive}" data-action="showRuntimeDetails" data-runtime-id="${escapeHtml(rep.id)}">
             <div class="server-name d-flex align-center justify-between">
                 <span>
-                    ${getStatusIconHTML(runtime)}
-                    ${escapeHtml(runtime.name)}
+                    ${getStatusIconHTML(rep)}
+                    ${escapeHtml(group.familyName)}
                 </span>
                 <span class="d-flex gap-xs align-center">
                     <span class="source-icon-container">${sourceIcon}</span>
                     <span class="install-badge-container">${installBadge}</span>
                 </span>
             </div>
-            <div class="server-id">${escapeHtml(runtime.id)} &middot; ${dependentCount} server${dependentCount !== 1 ? 's' : ''}</div>
+            ${renderVersionChips(group)}
+            <div class="server-id">${escapeHtml(rep.id)} &middot; ${dependentCount} server${dependentCount !== 1 ? 's' : ''}</div>
         </div>
     `;
+}
+
+function refreshRuntimeList() {
+    const container = document.getElementById('runtimes-list');
+    if (!container) return;
+    const runtimes = Object.values(state.runtimeConfigs || {});
+    const groups = groupRuntimes(runtimes);
+    container.innerHTML = groups.map(g => renderRuntimeGroupItem(g)).join('');
 }
 
 function countDependents(dependentServers) {
@@ -75,14 +138,15 @@ export async function loadAllRuntimes(runtimeIdToSelect) {
     }
 
     await ensureRuntimeConfigs();
-    const runtimes = Object.values(state.runtimeConfigs || {}).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    const runtimes = Object.values(state.runtimeConfigs || {});
 
     if (runtimes.length === 0) {
         container.innerHTML = '<div class="servers-placeholder">No runtimes registered</div>';
         return;
     }
 
-    container.innerHTML = runtimes.map(rt => renderRuntimeItem(rt)).join('');
+    const groups = groupRuntimes(runtimes);
+    container.innerHTML = groups.map(g => renderRuntimeGroupItem(g)).join('');
 
     let runtimeToShow;
     if (runtimeIdToSelect && runtimes.find(r => r.id === runtimeIdToSelect)) {
@@ -90,19 +154,21 @@ export async function loadAllRuntimes(runtimeIdToSelect) {
     } else if (selectedRuntime && runtimes.find(r => r.id === selectedRuntime)) {
         runtimeToShow = selectedRuntime;
     } else {
-        runtimeToShow = runtimes[0].id;
+        runtimeToShow = pickRepresentative(groups[0]).id;
     }
     showRuntimeDetails(runtimeToShow, true);
 }
 
 export async function showRuntimeDetails(runtimeId, scroll) {
-    const previousRuntime = selectedRuntime;
     selectedRuntime = runtimeId;
 
     updateSearchBoxVisibility(false);
 
-    selectListItem(document.getElementById('runtimes-list'),
-        '.server-item[data-runtime-id', previousRuntime, runtimeId, scroll);
+    refreshRuntimeList();
+    if (scroll) {
+        document.querySelector('#runtimes-list .server-item.active')
+            ?.scrollIntoView({ block: 'nearest' });
+    }
 
     const contentArea = document.querySelector('.content-area');
     const consoleColumn = document.querySelector('.console-container');
@@ -130,6 +196,22 @@ export async function showRuntimeDetails(runtimeId, scroll) {
     restoreInstallOutput(runtimeId, 'server-install-output');
 }
 
+function renderVersionSelectHTML(runtime) {
+    const groups = groupRuntimes(Object.values(state.runtimeConfigs || {}));
+    const group = findGroup(groups, runtime.id);
+    if (!group || group.members.length <= 1) return '';
+    return `
+        <div class="detail-row">
+            <span class="detail-label">Version:</span>
+            <span class="detail-value">
+                <select class="select-field font-md" data-action="switchRuntimeVersion" style="padding: 0.2rem 0.4rem;">
+                    ${group.members.map(m => `<option value="${escapeHtml(m.id)}" ${m.id === runtime.id ? 'selected' : ''}>${escapeHtml(group.familyName)} ${m.version ?? ''}${isInstalled(m) ? ' — installed' : ''}</option>`).join('')}
+                </select>
+            </span>
+        </div>
+    `;
+}
+
 function renderRuntimeDetailsPage(runtime) {
     const info = getRuntimeStatusInfo(runtime.status, runtime.autoInstallable);
     let statusLabel = (runtime.status === 'NOT_INSTALLED' || !runtime.status) ? 'Not checked' : info.label;
@@ -150,6 +232,7 @@ function renderRuntimeDetailsPage(runtime) {
                 <span class="detail-label">Runtime ID:</span>
                 <span class="detail-value"><code>${escapeHtml(runtime.id)}</code></span>
             </div>
+            ${renderVersionSelectHTML(runtime)}
             <div class="detail-row">
                 <span class="detail-label">Status:</span>
                 <span id="runtime-status-value" class="detail-value">${statusHTML}</span>
@@ -326,22 +409,34 @@ export function updateRuntimeStatus(runtimeId, status, error, resolvedPath, acti
         delete state.installProgress[runtimeId];
     }
 
-    const container = document.getElementById('runtimes-list');
-    if (container) {
-        const item = container.querySelector(`.server-item[data-runtime-id="${runtimeId}"]`);
-        if (item) {
-            const iconEl = item.querySelector('.server-source-icon');
-            if (iconEl) iconEl.outerHTML = getStatusIconHTML(runtime);
-            const sourceEl = item.querySelector('.source-icon-container');
-            if (sourceEl) sourceEl.innerHTML = getSourceIcon(runtime);
-        }
-    }
+    // Full re-render: a status change for ANY member of a group (e.g. jdk17 while jdk25
+    // is shown as the group's representative) can change what the group row displays.
+    refreshRuntimeList();
     updateInstallBadgeInList(runtimeId);
 
     if (selectedRuntime === runtimeId) {
         if (status !== 'INSTALLING') {
             updateRuntimeDetailsStatus(runtime);
             updateRuntimeDetailsPath(runtime);
+        }
+        updateRuntimeVersionSelect(runtime);
+    }
+}
+
+/**
+ * Refreshes the version `<select>` labels (e.g. "JDK 17 — installed") in place,
+ * without losing focus/scroll, when an install/check completes.
+ */
+function updateRuntimeVersionSelect(runtime) {
+    const select = document.querySelector('.detail-row select[data-action="switchRuntimeVersion"]');
+    if (!select) return;
+    const groups = groupRuntimes(Object.values(state.runtimeConfigs || {}));
+    const group = findGroup(groups, runtime.id);
+    if (!group) return;
+    for (const option of select.options) {
+        const member = group.members.find(m => m.id === option.value);
+        if (member) {
+            option.textContent = `${group.familyName} ${member.version ?? ''}${isInstalled(member) ? ' — installed' : ''}`;
         }
     }
 }
@@ -406,6 +501,8 @@ registerActions('click', {
 });
 
 registerActions('change', {
+    switchRuntimeVersion: (el) => showRuntimeDetails(el.value, false),
+
     changeRuntimeSourceMode: async (el) => {
         const runtimeId = el.dataset.runtimeId;
         const value = el.value;

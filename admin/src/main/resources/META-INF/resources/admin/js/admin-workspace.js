@@ -10,7 +10,7 @@ import {
     initSearchListeners, initTraceContainer
 } from './trace-renderer.js';
 import { registerActions } from './event-delegation.js';
-import { renderSettingsPanel, renderToggleSetting, renderServerSetting, renderActionItem, resetWorkspaceSetting, setWorkspaceSetting, filterSettingItems } from './admin-settings.js';
+import { renderSettingsPanel, renderToggleSetting, renderServerSetting, renderActionItem, resetWorkspaceSetting, setWorkspaceSetting, filterSettingItems } from './settings-render.js';
 import { selectDapSession as selectDapSessionImpl, createNewTestSession as createNewTestSessionImpl } from './admin-dap.js';
 import { showToast } from './toast.js';
 

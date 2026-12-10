@@ -1,5 +1,5 @@
 import { state, getServerApiBase, getServerName, getRuntimeName } from './shared-state.js';
-import { renderSettingsPanel, renderServerSetting } from './admin-settings.js';
+import { renderSettingsPanel, renderServerSetting } from './settings-render.js';
 import { renderServerDiagram } from './diagram.js';
 import { registerActions } from './event-delegation.js';
 import { showToast } from './toast.js';

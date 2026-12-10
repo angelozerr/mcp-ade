@@ -71,6 +71,16 @@ public class RuntimeDescriptorLoader {
             config.setUrl(jsonObject.get("url").getAsString());
         }
 
+        if (jsonObject.has("family")) {
+            config.setFamily(jsonObject.get("family").getAsString());
+        }
+        if (jsonObject.has("familyName")) {
+            config.setFamilyName(jsonObject.get("familyName").getAsString());
+        }
+        if (jsonObject.has("version")) {
+            config.setVersion(jsonObject.get("version").getAsInt());
+        }
+
         config.setInstallerConfig(jsonObject);
 
         LOG.infof("Loaded runtime: %s (%s)", runtimeId, config.getName());

@@ -321,8 +321,12 @@ public class JdtlsCommandExecutor {
                 .setTtl(Duration.ofHours(1))
                 .setHandler(task -> {
                     task.setStatusMessage("Installing language server");
-                    String result = blockingWork.get();
-                    return ToolResponse.success(result);
+                    try {
+                        String result = blockingWork.get();
+                        return ToolResponse.success(result);
+                    } catch (Exception e) {
+                        return ToolException.rethrow(e);
+                    }
                 }, true)
                 .create();
     }

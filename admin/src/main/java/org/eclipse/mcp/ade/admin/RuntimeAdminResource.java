@@ -79,6 +79,7 @@ public class RuntimeAdminResource {
         Map<String, Object> dto = new LinkedHashMap<>();
         dto.put("id", runtime.getRuntimeId());
         dto.put("name", runtime.getName());
+        addGroupingFields(dto, runtime);
         if (runtime.isAutoInstallable()) {
             dto.put("autoInstallable", true);
         }
@@ -110,6 +111,7 @@ public class RuntimeAdminResource {
         Map<String, Object> dto = new LinkedHashMap<>();
         dto.put("id", runtime.getRuntimeId());
         dto.put("name", runtime.getName());
+        addGroupingFields(dto, runtime);
         if (runtime.getDescription() != null) {
             dto.put("description", runtime.getDescription());
         }
@@ -255,6 +257,23 @@ public class RuntimeAdminResource {
         LOG.infof("Changing source mode for runtime '%s' to '%s'", runtimeId, pref.name());
         runtimeRegistry.setSourceMode(runtimeId, pref);
         return Response.accepted().entity(new StatusResponse(pref.name())).build();
+    }
+
+    /**
+     * Adds grouping metadata (family/familyName/version) to a runtime DTO, when declared.
+     * Lets several runtime ids (e.g. jdk17/jdk21/jdk25) be presented as one grouped entry
+     * with a version picker in the admin UI, instead of one row each.
+     */
+    private void addGroupingFields(Map<String, Object> dto, RuntimeConfig runtime) {
+        if (runtime.getFamily() != null) {
+            dto.put("family", runtime.getFamily());
+        }
+        if (runtime.getFamilyName() != null) {
+            dto.put("familyName", runtime.getFamilyName());
+        }
+        if (runtime.getVersion() != null) {
+            dto.put("version", runtime.getVersion());
+        }
     }
 
     private String getServerType(ServerConfigBase server) {

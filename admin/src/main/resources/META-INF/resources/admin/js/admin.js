@@ -31,6 +31,7 @@ import { getMcpClients, getSelectedMcpClient, getMcpTracesByClient,
     renderMcpConsole, renderMcpConsoleWithHighlights } from './admin-mcp.js';
 import { handleOperationUpdate, handleActivityState } from './admin-activity.js';
 import { loadEnvironmentPath, loadEnvironmentVars, loadTerminal, resetEnvironmentView, onEnvironmentChanged } from './admin-environment.js';
+import { loadSettingsTab } from './admin-settings.js';
 
 // ========== Init event delegation + modals ==========
 initEventDelegation();
@@ -860,6 +861,15 @@ function switchTab(tab, element, options = {}) {
             loadMcpTracesConsole();
             updateSearchBoxVisibility(false);
         }
+    } else if (tab === 'settings') {
+        sidebarColumn.style.display = 'none';
+        serversColumn.style.display = 'none';
+        consoleColumn.style.display = 'flex';
+        contentArea.style.gridTemplateColumns = '1fr';
+        consoleColumn.style.gridColumn = '1';
+
+        loadSettingsTab();
+        updateSearchBoxVisibility(false);
     }
 }
 

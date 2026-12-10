@@ -19,6 +19,7 @@ import org.eclipse.mcp.ade.installer.InstallableConfig;
 import org.eclipse.mcp.ade.installer.InstallationStatus;
 import org.eclipse.mcp.ade.installer.InstallerContext;
 import org.eclipse.mcp.ade.installer.TaskRegistryInstaller;
+import org.eclipse.mcp.ade.installer.task.VersionCheckTask;
 import org.eclipse.mcp.ade.progress.ProgressMonitor;
 import org.eclipse.mcp.ade.server.ServerConfigBase;
 import org.eclipse.mcp.ade.trace.TraceCollector;
@@ -53,6 +54,11 @@ public class RuntimeConfig extends InstallableConfig {
     private volatile boolean fallbackUsed;
     private volatile ApplicationEnvironment applicationEnvironment;
 
+    // Grouping metadata (e.g. several JDK versions grouped as one "JDK" family in the admin UI)
+    private volatile String family;
+    private volatile String familyName;
+    private volatile Integer version;
+
     public RuntimeConfig(String runtimeId, Path runtimeHome, Extension extension) {
         super(runtimeId, runtimeHome, extension);
     }
@@ -62,6 +68,32 @@ public class RuntimeConfig extends InstallableConfig {
      */
     public String getRuntimeId() {
         return getServerId();
+    }
+
+    // --- Grouping (e.g. jdk17/jdk21/jdk25 grouped under the "jdk" family) ---
+
+    public String getFamily() {
+        return family;
+    }
+
+    public void setFamily(String family) {
+        this.family = family;
+    }
+
+    public String getFamilyName() {
+        return familyName;
+    }
+
+    public void setFamilyName(String familyName) {
+        this.familyName = familyName;
+    }
+
+    public Integer getVersion() {
+        return version;
+    }
+
+    public void setVersion(Integer version) {
+        this.version = version;
     }
 
     @Override
@@ -172,17 +204,46 @@ public class RuntimeConfig extends InstallableConfig {
 
         // AUTO or PATH: try system PATH first
         String pathResult = OSUtils.resolveCommandPath(command);
-        if (pathResult != null) {
+        if (pathResult != null && systemVersionSatisfies(pathResult)) {
             resolvedPath = pathResult;
             activeSource = RuntimeSource.SYSTEM;
             return;
         }
 
-        // Not found on PATH, try installer
+        // Not found on PATH (or system version too old), try installer
         resolveFromInstaller(command);
         if (resolvedPath != null && sourceMode == RuntimeSource.SYSTEM) {
             fallbackUsed = true;
         }
+    }
+
+    /**
+     * Returns whether the given system binary satisfies the installer's declared
+     * {@code check.versionCheck} requirement, if any. Runtimes without a version
+     * requirement (the vast majority: nodejs, go, python, etc.) always return true.
+     */
+    private boolean systemVersionSatisfies(String binaryPath) {
+        var installerConfig = getInstallerConfig();
+        if (installerConfig == null || !installerConfig.isJsonObject()) {
+            return true;
+        }
+        var checkElement = installerConfig.getAsJsonObject().get("check");
+        if (checkElement == null || !checkElement.isJsonObject()) {
+            return true;
+        }
+        var versionCheckElement = checkElement.getAsJsonObject().get("versionCheck");
+        if (versionCheckElement == null || !versionCheckElement.isJsonObject()) {
+            return true;
+        }
+        var versionCheck = versionCheckElement.getAsJsonObject();
+        if (!versionCheck.has("versionRegex") || !versionCheck.has("minVersion")) {
+            return true;
+        }
+        String versionArgs = OSUtils.getStringFromOs(versionCheck, "versionArgs");
+        String versionRegex = versionCheck.get("versionRegex").getAsString();
+        int minVersion = versionCheck.get("minVersion").getAsInt();
+        Integer timeout = versionCheck.has("timeout") ? versionCheck.get("timeout").getAsInt() : null;
+        return VersionCheckTask.satisfiesVersion(binaryPath, versionArgs, versionRegex, minVersion, timeout);
     }
 
     private void resolveFromInstaller(String command) {
