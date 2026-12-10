@@ -90,8 +90,7 @@ public class TaskRegistryInstaller implements ServerInstaller {
                 }
 
                 context.getProgress().beginStep(ProgressStep.CHECKING);
-                InstallerTask checkTask = parseTaskNode(installerConfig.get(FIELD_CHECK));
-                if (checkTask != null && checkTask.execute(context)) {
+                if (isAlreadyInstalled(context, installerConfig)) {
                     String command = extractCommand(context, installerConfig);
                     setStatus(context, InstallationStatus.ALREADY_INSTALLED);
                     return new InstallResult(context.getInstallDir(), command, InstallationStatus.ALREADY_INSTALLED);
@@ -127,8 +126,7 @@ public class TaskRegistryInstaller implements ServerInstaller {
                 // Check if already installed (skip when force install)
                 if (!context.isForceInstall() && installerConfig.has(FIELD_CHECK)) {
                     context.getProgress().beginStep(ProgressStep.CHECKING);
-                    InstallerTask checkTask = parseTaskNode(installerConfig.get(FIELD_CHECK));
-                    if (checkTask != null && checkTask.execute(context)) {
+                    if (isAlreadyInstalled(context, installerConfig)) {
                         String command = extractCommand(context, installerConfig);
                         context.traceInfo("Server already installed");
                         setStatus(context, InstallationStatus.ALREADY_INSTALLED);
@@ -223,6 +221,40 @@ public class TaskRegistryInstaller implements ServerInstaller {
                 context.setVariable(entry.getKey(), resolved);
             }
         }
+    }
+
+    /**
+     * Determines whether this server/runtime is already installed.
+     *
+     * <p>A {@code versionCheck} check (see {@link org.eclipse.mcp.ade.installer.task.VersionCheckTask})
+     * resolves its command from the SYSTEM PATH, answering "does the system's own binary satisfy the
+     * version requirement" — the question {@link org.eclipse.mcp.ade.runtime.RuntimeConfig}'s AUTO
+     * resolution needs this same {@code check} JSON node for, as data, separately from this class.
+     * It does not answer "is our own embedded download already extracted here", which is what this
+     * method needs: executing it as the installed-check would make an embedded install whose system
+     * PATH binary is absent or too old look permanently NOT_INSTALLED, re-downloading on every
+     * restart even though the embedded copy is already present and perfectly usable. For that check
+     * type, test for the existence of the run task's configured embedded binary instead; any other
+     * check type is executed as declared.</p>
+     */
+    private boolean isAlreadyInstalled(InstallerContext context, JsonObject installerConfig) {
+        JsonElement checkNode = installerConfig.get(FIELD_CHECK);
+        if (isVersionCheck(checkNode)) {
+            String command = installerConfig.has(FIELD_RUN)
+                    ? findConfigureServerCommand(installerConfig.get(FIELD_RUN), context)
+                    : null;
+            return command != null && java.nio.file.Files.exists(java.nio.file.Path.of(command));
+        }
+        InstallerTask checkTask = parseTaskNode(checkNode);
+        return checkTask != null && checkTask.execute(context);
+    }
+
+    private static boolean isVersionCheck(JsonElement checkNode) {
+        if (checkNode == null || !checkNode.isJsonObject()) {
+            return false;
+        }
+        JsonObject checkObj = checkNode.getAsJsonObject();
+        return checkObj.size() == 1 && checkObj.has("versionCheck");
     }
 
     private InstallerTask parseTaskNode(JsonElement taskNode) {
